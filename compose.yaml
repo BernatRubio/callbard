@@ -1,7 +1,9 @@
 services:
   callbard:
     image: ghcr.io/bernatrubio/callbard:latest
-    env_file: .env
+    env_file:
+      - path: .env
+        format: raw
     volumes:
       # Access token and recovery key: secrets, keep this directory private.
       - ./data:/app/data
