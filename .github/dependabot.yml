@@ -21,8 +21,15 @@ updates:
       # Held at ~6.0 until typescript-eslint supports newer versions.
       - dependency-name: typescript
         versions: [">=6.1"]
+      # Types must match the Node major we run on (24); move both together by hand.
+      - dependency-name: "@types/node"
+        update-types: [version-update:semver-major]
 
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # Stay on Node 24 (engines, CI). Node 25+ also drops corepack, which the build uses.
+      - dependency-name: node
+        update-types: [version-update:semver-major]
