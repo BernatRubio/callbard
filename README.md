@@ -1,10 +1,10 @@
-# callbard
+# callbard: a music bot for Matrix
 
 [![CI](https://github.com/BernatRubio/callbard/actions/workflows/ci.yml/badge.svg)](https://github.com/BernatRubio/callbard/actions/workflows/ci.yml)
 [![Docker image](https://github.com/BernatRubio/callbard/actions/workflows/docker.yml/badge.svg)](https://github.com/BernatRubio/callbard/pkgs/container/callbard)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-Music bot for Matrix calls. callbard joins a room's call (Element Call / MatrixRTC) and plays music from YouTube to everyone in it. Listen together with friends without anyone sharing their screen or their computer's audio.
+callbard is a self-hosted **Matrix music bot**. It joins a room's call (Element Call / MatrixRTC) and plays music from YouTube to everyone in it, like a Discord music bot but for Matrix and Element. Listen together with friends without anyone sharing their screen or their computer's audio.
 
 - Works in end-to-end encrypted rooms. The call audio is end-to-end encrypted too.
 - `!play <YouTube URL or search>` queues a song. A playlist link queues every song in it.
