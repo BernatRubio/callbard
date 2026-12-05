@@ -1,0 +1,12 @@
+node_modules
+dist
+data
+.env
+.env.*
+callbard.env
+.git
+.github
+.claude
+deploy
+docs
+*.log

@@ -1,0 +1,13 @@
+services:
+  callbard:
+    image: ghcr.io/bernatrubio/callbard:latest
+    env_file:
+      - path: callbard.env
+        format: raw
+    volumes:
+      # Access token and recovery key: secrets, keep this directory private.
+      - ./data:/app/data
+    init: true
+    restart: unless-stopped
+    # The bot leaves calls and logs its device out on SIGTERM (up to 20 s).
+    stop_grace_period: 30s

@@ -4,6 +4,22 @@
   "private": true,
   "description": "Music bot for Matrix calls (Element Call): plays YouTube into end-to-end encrypted calls",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BernatRubio/callbard.git"
+  },
+  "homepage": "https://github.com/BernatRubio/callbard#readme",
+  "bugs": "https://github.com/BernatRubio/callbard/issues",
+  "keywords": [
+    "matrix",
+    "matrix-bot",
+    "element-call",
+    "matrixrtc",
+    "livekit",
+    "music-bot",
+    "youtube",
+    "e2ee"
+  ],
   "type": "module",
   "packageManager": "pnpm@12.25.1",
   "engines": {
