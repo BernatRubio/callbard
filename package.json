@@ -11,12 +11,14 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
+    "spike": "node --env-file-if-exists=.env dist/spike.js",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",
     "lint": "eslint ."
   },
   "dependencies": {
+    "@livekit/rtc-node": "1.2.3",
     "matrix-js-sdk": "^45.2.0",
     "pino": "^10.4.0",
     "zod": "^4.6.7"

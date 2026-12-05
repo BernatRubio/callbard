@@ -1,0 +1,49 @@
+diff --git a/dist/e2ee.cjs b/dist/e2ee.cjs
+index fb5085c1d8ce733deda8d5169b2199a0b0a30d7a..062bcbb4f9e7d9f96e6498002cbd27080942fc8f 100644
+--- a/dist/e2ee.cjs
++++ b/dist/e2ee.cjs
+@@ -103,14 +103,16 @@ class KeyProvider {
+     });
+     return res.message.value.newKey;
+   }
+-  setKey(participantIdentity, keyIndex) {
++  // callbard patch (livekit/node-sdks#741): forward the key bytes, which upstream drops.
++  setKey(participantIdentity, keyIndex, key) {
+     const req = new import_rtc_ffi_bindings.E2eeRequest({
+       roomHandle: this.roomHandle,
+       message: {
+         case: "setKey",
+         value: new import_rtc_ffi_bindings.SetKeyRequest({
+           keyIndex,
+-          participantIdentity
++          participantIdentity,
++          key
+         })
+       }
+     });
+diff --git a/dist/e2ee.d.cts b/dist/e2ee.d.cts
+index 85a328bb319cfca0a4d7e1e474edde1350e6cb9b..665cadfc4b82772272eb820f8afb235c7c2f8eef 100644
+--- a/dist/e2ee.d.cts
++++ b/dist/e2ee.d.cts
+@@ -22,7 +22,7 @@ declare class KeyProvider {
+     setSharedKey(sharedKey: Uint8Array, keyIndex: number): void;
+     exportSharedKey(keyIndex: number): Uint8Array;
+     ratchetSharedKey(keyIndex: number): Uint8Array;
+-    setKey(participantIdentity: string, keyIndex: number): void;
++    setKey(participantIdentity: string, keyIndex: number, key: Uint8Array): void;
+     exportKey(participantIdentity: string, keyIndex: number): Uint8Array;
+     ratchetKey(participantIdentity: string, keyIndex: number): Uint8Array;
+ }
+diff --git a/dist/e2ee.d.ts b/dist/e2ee.d.ts
+index e58549564739c00848dbdb7202e0db813a6169cb..d968e74f995a32c321bc1b03ff175562b381a9ba 100644
+--- a/dist/e2ee.d.ts
++++ b/dist/e2ee.d.ts
+@@ -21,7 +21,7 @@ export declare class KeyProvider {
+     setSharedKey(sharedKey: Uint8Array, keyIndex: number): void;
+     exportSharedKey(keyIndex: number): Uint8Array;
+     ratchetSharedKey(keyIndex: number): Uint8Array;
+-    setKey(participantIdentity: string, keyIndex: number): void;
++    setKey(participantIdentity: string, keyIndex: number, key: Uint8Array): void;
+     exportKey(participantIdentity: string, keyIndex: number): Uint8Array;
+     ratchetKey(participantIdentity: string, keyIndex: number): Uint8Array;
+ }
