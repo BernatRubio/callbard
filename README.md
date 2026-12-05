@@ -1,10 +1,14 @@
 # callbard
 
-Music bot for Matrix calls. callbard joins a room's call (Element Call / MatrixRTC) and plays music from YouTube to everyone in it.
+[![CI](https://github.com/BernatRubio/callbard/actions/workflows/ci.yml/badge.svg)](https://github.com/BernatRubio/callbard/actions/workflows/ci.yml)
+[![Docker image](https://github.com/BernatRubio/callbard/actions/workflows/docker.yml/badge.svg)](https://github.com/BernatRubio/callbard/pkgs/container/callbard)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
+Music bot for Matrix calls. callbard joins a room's call (Element Call / MatrixRTC) and plays music from YouTube to everyone in it. Listen together with friends without anyone sharing their screen or their computer's audio.
 
 - Works in end-to-end encrypted rooms. The call audio is end-to-end encrypted too.
 - `!play <YouTube URL or search>` queues a song. A playlist link queues every song in it.
-- Runs anywhere Node 24 runs (Linux x64/arm64, macOS). It is light enough for a Raspberry Pi 4, and a systemd guide is included.
+- Runs with Docker or anywhere Node 24 runs (Linux x64/arm64, macOS). It is light enough for a Raspberry Pi 4, and a systemd guide is included.
 
 ## Requirements
 
@@ -13,7 +17,7 @@ Music bot for Matrix calls. callbard joins a room's call (Element Call / MatrixR
   - advertises an Element Call (LiveKit) backend, via `org.matrix.msc4143.rtc_foci` in `.well-known/matrix/client` or `/_matrix/client/v1/rtc/transports`.
 
   matrix.org meets both. If Element Call works on your homeserver, the bot should too.
-- Node 24+, [pnpm](https://pnpm.io), ffmpeg and [yt-dlp](https://github.com/yt-dlp/yt-dlp).
+- Either Docker (the image includes everything else), or Node 24+, [pnpm](https://pnpm.io), ffmpeg and [yt-dlp](https://github.com/yt-dlp/yt-dlp).
 - Listeners use an Element client with Element Call (Element Web/Desktop, Element X).
 
 ## Commands
@@ -44,35 +48,55 @@ The bot leaves the call after `IDLE_TIMEOUT_SECONDS` (default 5 min) if nothing 
    - **Saved:** put the key in `MATRIX_RECOVERY_KEY`.
 3. Log out of Element as the bot.
 
-### 2. Configuration
+### 2. Get callbard
+
+**With Docker** (recommended; images for x64 and arm64, including Raspberry Pi), no clone needed:
 
 ```sh
+mkdir callbard && cd callbard
+curl -fsSLO https://raw.githubusercontent.com/BernatRubio/callbard/main/compose.yaml
+curl -fsSL https://raw.githubusercontent.com/BernatRubio/callbard/main/.env.example -o .env
+chmod 600 .env
+mkdir -m 700 data
+```
+
+**From source:** on macOS, `brew install ffmpeg yt-dlp`; on Linux, see the [server install](#linux-server-install-systemd) below.
+
+```sh
+git clone https://github.com/BernatRubio/callbard.git && cd callbard
+pnpm install
+pnpm build
 cp .env.example .env
 chmod 600 .env
 ```
 
-Fill in at least these:
+### 3. Configuration
+
+Fill in `.env`, at least these:
 - `MATRIX_USER_ID`
 - `MATRIX_PASSWORD`
 - `ALLOWED_INVITERS`: comma-separated Matrix IDs that may invite the bot
 
 `MATRIX_HOMESERVER_URL` is the client API URL of the bot's homeserver: the `m.homeserver.base_url` in `https://<server>/.well-known/matrix/client`. For matrix.org it is `https://matrix-client.matrix.org`.
 
-### 3. Run
-
-On macOS: `brew install ffmpeg yt-dlp`. On Linux, see the server install below.
+### 4. Run
 
 ```sh
-pnpm install
-pnpm build
+# Docker
+docker compose up -d
+docker compose logs -f
+
+# From source
 pnpm start
 ```
+
+The container runs as user 1000 and keeps its state in `./data`. If the logs show a permission error there, run `sudo chown 1000:1000 data`. To update, run `docker compose pull && docker compose up -d`; the container also updates yt-dlp each time it starts (set `YTDLP_AUTO_UPDATE=false` to turn that off).
 
 Invite the bot to a room, start a call in Element, and send `!play never gonna give you up`.
 
 ## Linux server install (systemd)
 
-These steps are for Debian, Ubuntu and Raspberry Pi OS, on x64 or arm64. On a Raspberry Pi, use the **64-bit** OS: LiveKit has no 32-bit ARM binaries.
+For running without Docker. These steps are for Debian, Ubuntu and Raspberry Pi OS, on x64 or arm64. On a Raspberry Pi, use the **64-bit** OS: LiveKit has no 32-bit ARM binaries.
 
 ```sh
 # System packages, Node 24, pnpm (via corepack)
@@ -138,7 +162,7 @@ sudo systemctl restart callbard
 - **The bot doesn't reply in an encrypted room.** Restarting creates a new device. Senders' clients pick it up within a few seconds; send the command again.
 - **"already has encryption set up … no recovery key"**: set `MATRIX_RECOVERY_KEY`. If the key is lost, reset encryption for the bot account in Element (Settings → Encryption) and use the new key.
 - **Can't join the call (state event forbidden).** In older rooms, sending `org.matrix.msc3401.call.member` can need moderator power. Lower that event's required power level, or create the room with a recent Element.
-- **YouTube errors** ("Sign in to confirm…", missing formats): run `sudo /usr/local/bin/yt-dlp -U`. YouTube changes often, and old yt-dlp versions break.
+- **YouTube errors** ("Sign in to confirm…", missing formats): update yt-dlp. With Docker, `docker compose restart` (it updates on start); with systemd, `sudo /usr/local/bin/yt-dlp -U`. YouTube changes often, and old yt-dlp versions break.
 - **Ghost bot in a call after a crash:** the bot doesn't use delayed events (many homeservers, including matrix.org, don't support them), so a crashed bot's membership lingers until it expires (15 min). The bot also clears its old memberships when it starts.
 
 ## Development
@@ -148,7 +172,12 @@ pnpm test        # vitest
 pnpm typecheck
 pnpm lint
 pnpm build && pnpm spike '!roomid:example.org'   # call test: plays a 440 Hz tone
+docker compose run --rm callbard dist/spike.js '!roomid:example.org'   # the same, in Docker
 ```
+
+## Contributing
+
+Contributions are welcome! Read [CONTRIBUTING.md](CONTRIBUTING.md) to get started. Ask questions in [Discussions](https://github.com/BernatRubio/callbard/discussions), and report security problems privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
