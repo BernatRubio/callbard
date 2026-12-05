@@ -2,7 +2,7 @@
   "name": "callbard",
   "version": "0.1.0",
   "private": true,
-  "description": "Music bot for Matrix calls (Element Call): plays YouTube into end-to-end encrypted calls",
+  "description": "Matrix music bot: plays YouTube music in Element Call calls, including end-to-end encrypted rooms",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -13,6 +13,7 @@
   "keywords": [
     "matrix",
     "matrix-bot",
+    "matrix-music-bot",
     "element-call",
     "matrixrtc",
     "livekit",
