@@ -1,5 +1,5 @@
 # Debian (glibc), not Alpine: @livekit/rtc-node ships only glibc binaries.
-FROM node:24-bookworm-slim AS base
+FROM node:26-bookworm-slim AS base
 RUN corepack enable
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -14,7 +14,7 @@ RUN pnpm build
 FROM base AS prod-deps
 RUN pnpm install --frozen-lockfile --prod
 
-FROM node:24-bookworm-slim
+FROM node:26-bookworm-slim
 ARG TARGETARCH
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl \
