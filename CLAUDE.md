@@ -1,9 +1,38 @@
 # callbard
 
-callbard is an open-source Matrix bot that joins a room's call (Element Call / MatrixRTC) in end-to-end encrypted rooms and plays YouTube music into it. Keep docs, defaults and code general, never tied to one person's setup.
+callbard is an open-source Matrix bot that joins a room's call (Element Call / MatrixRTC) in end-to-end encrypted rooms and plays YouTube music into it. It should work on any homeserver with an Element Call backend; matrix.org and a Raspberry Pi 4 are tested examples. Keep docs, defaults and code general, never tied to one person's setup.
 
-- Use **pnpm** for everything (`pnpm add`, `pnpm exec`, `pnpm dlx`). Scripts are in `package.json`.
-- `pnpm test`, `pnpm typecheck` and `pnpm lint` must pass.
+- Use **pnpm** for everything (`pnpm add`, `pnpm exec`, `pnpm dlx`, `pnpm patch`). Scripts are in `package.json`.
+- Use the vocabulary in `GLOSSARY.md` (call, call membership, media key, track, queue, player…).
+- Read `docs/adr/` before changing how the bot joins calls, handles encryption or logs in, and before upgrading `matrix-js-sdk` or `@livekit/rtc-node`.
+- Setup, deployment and troubleshooting for users are in `README.md`.
+
+## Layout
+
+- `src/player/`: playback logic: queue, pause, volume, idle timeout, prefetch. It's pure; the call, audio sink and decoder are injected (`CallConnection`, `AudioSink`, `Decoder`), so player tests use fakes. Put new playback behaviour here, test-first.
+- `src/call/`: MatrixRTC membership and media keys (`rtcSession.ts`), the encrypted LiveKit publisher (`livekit.ts`), and the adapter that turns them into a `CallConnection` (`connection.ts`).
+- `src/matrix/`: login, encryption, invites, command parsing. `src/bot.ts` routes commands to one `Player` per room.
+- `src/audio/`: `yt-dlp | ffmpeg` to 48 kHz stereo s16le, cut into 10 ms frames.
+- `src/spike.ts`: plays a 440 Hz tone into a real call. It's the end-to-end check for the call path.
+
+## Verifying changes
+
+`pnpm test`, `pnpm typecheck` and `pnpm lint` must pass. Unit tests can't prove that Element can decrypt and play the audio. After touching `src/call/` or upgrading `matrix-js-sdk` or `@livekit/rtc-node`, ask the user to:
+1. run `pnpm build && pnpm spike '<room id>'` with a call open in Element;
+2. confirm they hear the tone.
+
+## Gotchas
+
+- **Read the installed typings, not docs or memory, for the MatrixRTC API.** It changes between releases; for example, `session.join(identity, transports, config)` replaced `joinRoomSession`. Look in `node_modules/matrix-js-sdk/lib/matrixrtc/*.d.ts`.
+- **matrix-js-sdk has no `exports` map.** Import submodules by file path, such as `matrix-js-sdk/lib/matrixrtc/index.js` and `matrix-js-sdk/lib/crypto-api/index.js`.
+- **`@livekit/rtc-node` is pinned and patched** (ADR-0004).
+  - `KeyProvider.setKey(identity, index, key)` takes key bytes only because of `patches/@livekit__rtc-node@1.2.3.patch`.
+  - The provider is reached through the private `room.e2eeManager.keyProvider`.
+  - The key-provider options in `ELEMENT_CALL_KEY_PROVIDER_OPTIONS` must keep matching Element Call's, or listeners hear nothing.
+- **Give every audio frame its own `ArrayBuffer`** (byteOffset 0). rtc-node misreads views into a larger buffer.
+- **TypeScript is held at ~6.0** because typescript-eslint doesn't support 7 yet.
+- **The bot is a new device on every start** (ADR-0003). `data/state.json` (an access token) and `data/recovery-key.txt` are secrets: keep them out of logs, commits and replies.
+- **yt-dlp needs `--js-runtimes node`** for YouTube. When resolving or streaming breaks, update yt-dlp before changing code.
 
 ## Agent skills
 

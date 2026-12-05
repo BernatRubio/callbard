@@ -1,0 +1,63 @@
+# callbard
+
+A bot that joins a Matrix room's call and plays music from YouTube to everyone in the call, in end-to-end encrypted rooms.
+
+## Matrix and calls
+
+**Bot account**:
+The Matrix account the bot logs in as, created by whoever runs the bot.
+_Avoid_: bot user, bot identity
+
+**Device**:
+One login session of the bot account, with its own encryption keys. The bot uses a new device every time it starts.
+_Avoid_: session (overloaded), client
+
+**Call**:
+The live audio/video session attached to a room, the one Element shows as the room's call. A room has at most one call.
+_Avoid_: voice channel, VC, group call, conference
+
+**Call membership**:
+A device's published claim that it is in a room's call. Other clients use it to show who is in the call and who to send media keys to.
+_Avoid_: call member event, participant (fine for LiveKit only)
+
+**Media key**:
+A per-device secret that encrypts that device's call audio. It is shared only with other devices in the call.
+_Avoid_: room key (that encrypts chat messages), call key, E2EE key
+
+**Recovery key**:
+The secret that unlocks the bot account's secret storage, from which each new device loads the account's signing keys to become verified.
+_Avoid_: security key, passphrase, backup key
+
+**Allowed inviter**:
+A Matrix user on the allowlist whose invites the bot accepts. Anyone in a room the bot has joined can use commands.
+_Avoid_: admin, owner, operator
+
+## Playback
+
+**Command**:
+A chat message starting with `!` that the bot acts on, such as `!play` or `!skip`.
+_Avoid_: slash command, instruction
+
+**Track**:
+One playable YouTube video. Say "song" in user-facing text.
+_Avoid_: video, item, entry
+
+**Current track**:
+The track playing now, or paused. It is not part of the queue.
+_Avoid_: now-playing item, active song
+
+**Queue**:
+The ordered tracks waiting to play after the current track. Positions are 1-based, and position 1 plays next.
+_Avoid_: playlist (means a YouTube playlist), list
+
+**Playlist**:
+A YouTube playlist link. `!play` with one adds all its tracks to the queue.
+_Avoid_: queue, album
+
+**Player**:
+The playback state of one room: its current track, queue, volume and whether it is paused.
+_Avoid_: session, jukebox
+
+**Idle timeout**:
+How long the bot stays in a call with nothing playing, or with nobody else in the call, before it leaves.
+_Avoid_: inactivity timer, AFK timeout

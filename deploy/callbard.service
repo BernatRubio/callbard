@@ -1,0 +1,32 @@
+[Unit]
+Description=callbard, a music bot for Matrix calls
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+User=callbard
+Group=callbard
+WorkingDirectory=/opt/callbard
+ExecStart=/usr/bin/node --env-file=/opt/callbard/.env dist/index.js
+# yt-dlp keeps a small cache; keep it inside the writable data directory.
+Environment=XDG_CACHE_HOME=/opt/callbard/data/cache
+Restart=on-failure
+RestartSec=10
+# The bot leaves calls and logs its device out on SIGTERM (it gives up after 20 s).
+TimeoutStopSec=30
+
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/callbard/data
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target
