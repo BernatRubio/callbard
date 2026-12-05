@@ -1,0 +1,85 @@
+name: Bug report
+description: Something doesn't work as the README says it should.
+labels: [bug, needs-triage]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! Please check the README's **Troubleshooting** section first.
+        YouTube errors are often fixed by updating yt-dlp.
+
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Invite the bot to an encrypted room
+        2. Start a call in Element Web
+        3. Send `!play ...`
+    validations:
+      required: true
+
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run callbard?
+      options:
+        - Docker
+        - systemd (Linux server install)
+        - From source (pnpm start / pnpm dev)
+    validations:
+      required: true
+
+  - type: input
+    id: homeserver
+    attributes:
+      label: Homeserver
+      description: Which homeserver the bot account is on, and its server software if you know it.
+      placeholder: matrix.org / my own Synapse 1.x / Conduit ...
+    validations:
+      required: true
+
+  - type: input
+    id: client
+    attributes:
+      label: Listener's Element client
+      placeholder: Element Web 1.x / Element Desktop / Element X Android ...
+    validations:
+      required: true
+
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: callbard version or commit, `node --version` and `yt-dlp --version`.
+      placeholder: "callbard v0.1.0, Node 24.x, yt-dlp 2026.xx.xx"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: spike
+    attributes:
+      label: Does the test tone play?
+      description: "From source: `pnpm build && pnpm spike '<room id>'` with a call open. Docker: `docker compose run --rm callbard dist/spike.js '<room id>'`."
+      options:
+        - Not tried
+        - "Yes, I hear the tone"
+        - "No, I hear nothing"
+        - "No, the spike fails with an error"
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: |
+        Run with `LOG_LEVEL=debug` and paste the relevant part.
+        **Remove access tokens, recovery keys, passwords and anything else secret before pasting.**
+      render: text
