@@ -1,2 +1,4 @@
+allowBuilds:
+  esbuild: true
 patchedDependencies:
   '@livekit/rtc-node@1.2.3': patches/@livekit__rtc-node@1.2.3.patch

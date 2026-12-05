@@ -1,0 +1,85 @@
+export type Command =
+  | { name: "play"; query: string }
+  | { name: "join" }
+  | { name: "skip" }
+  | { name: "stop" }
+  | { name: "pause" }
+  | { name: "resume" }
+  | { name: "np" }
+  | { name: "queue" }
+  | { name: "remove"; position: number }
+  | { name: "clear" }
+  | { name: "volume"; level?: number }
+  | { name: "help" };
+
+export type ParseResult = { ok: true; command: Command } | { ok: false; error: string };
+
+const ALIASES: Record<string, Command["name"]> = {
+  play: "play",
+  p: "play",
+  join: "join",
+  skip: "skip",
+  next: "skip",
+  stop: "stop",
+  leave: "stop",
+  pause: "pause",
+  resume: "resume",
+  unpause: "resume",
+  np: "np",
+  nowplaying: "np",
+  queue: "queue",
+  q: "queue",
+  remove: "remove",
+  rm: "remove",
+  clear: "clear",
+  volume: "volume",
+  vol: "volume",
+  help: "help",
+};
+
+export const HELP_TEXT = [
+  "callbard commands:",
+  "!play <YouTube URL or search> — queue a song or a whole playlist, joining the call if needed",
+  "!join — join the room's call",
+  "!pause / !resume — pause or resume playback",
+  "!skip — skip the current song",
+  "!stop — stop, clear the queue and leave the call",
+  "!np — show what's playing",
+  "!queue — list upcoming songs",
+  "!remove <n> — remove song n from the queue",
+  "!clear — empty the queue (the current song keeps playing)",
+  "!volume [0-100] — show or set the volume",
+].join("\n");
+
+/** Returns null for messages that aren't one of our commands (unknown `!x` may belong to another bot). */
+export function parseCommand(body: string): ParseResult | null {
+  const match = /^\s*!(\S+)(?:\s+([\s\S]*))?$/.exec(body);
+  if (!match) return null;
+  const name = ALIASES[match[1]!.toLowerCase()];
+  if (!name) return null;
+  const arg = (match[2] ?? "").trim();
+
+  switch (name) {
+    case "play":
+      return arg ? { ok: true, command: { name, query: arg } } : { ok: false, error: "Usage: !play <YouTube URL or search>" };
+    case "remove": {
+      const position = parseInteger(arg);
+      return position !== undefined && position >= 1
+        ? { ok: true, command: { name, position } }
+        : { ok: false, error: "Usage: !remove <position> (see !queue)" };
+    }
+    case "volume": {
+      if (!arg) return { ok: true, command: { name } };
+      const level = parseInteger(arg);
+      return level !== undefined && level >= 0 && level <= 100
+        ? { ok: true, command: { name, level } }
+        : { ok: false, error: "Usage: !volume <0-100>" };
+    }
+    default:
+      return { ok: true, command: { name } };
+  }
+}
+
+function parseInteger(s: string): number | undefined {
+  return /^-?\d+$/.test(s) ? Number(s) : undefined;
+}
