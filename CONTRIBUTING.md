@@ -47,6 +47,6 @@ Unit tests can't prove that Element can decrypt and play the audio. If you touch
 - `pnpm test`, `pnpm typecheck` and `pnpm lint` must pass; CI checks them too.
 - Write commit messages as [Conventional Commits](https://www.conventionalcommits.org/): `feat(player): add !shuffle`, `fix(call): …`, `docs: …`.
 - Update the README when you add or change a command or a setting.
-- Never commit or paste secrets: `.env`, `data/state.json`, `data/recovery-key.txt`, access tokens. Check logs before attaching them.
+- Never commit or paste secrets: `.env`, `callbard.env`, `data/state.json`, `data/recovery-key.txt`, access tokens. Check logs before attaching them.
 
 The maintainer reviews and merges every pull request.

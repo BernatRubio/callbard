@@ -3,6 +3,7 @@ dist
 data
 .env
 .env.*
+callbard.env
 .git
 .github
 .claude

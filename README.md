@@ -55,8 +55,8 @@ The bot leaves the call after `IDLE_TIMEOUT_SECONDS` (default 5 min) if nothing 
 ```sh
 mkdir callbard && cd callbard
 curl -fsSLO https://raw.githubusercontent.com/BernatRubio/callbard/main/compose.yaml
-curl -fsSL https://raw.githubusercontent.com/BernatRubio/callbard/main/.env.example -o .env
-chmod 600 .env
+curl -fsSL https://raw.githubusercontent.com/BernatRubio/callbard/main/.env.example -o callbard.env
+chmod 600 callbard.env
 mkdir -m 700 data
 ```
 
@@ -72,7 +72,7 @@ chmod 600 .env
 
 ### 3. Configuration
 
-Fill in `.env`, at least these:
+Fill in `callbard.env` (Docker) or `.env` (from source), at least these:
 - `MATRIX_USER_ID`
 - `MATRIX_PASSWORD`
 - `ALLOWED_INVITERS`: comma-separated Matrix IDs that may invite the bot
