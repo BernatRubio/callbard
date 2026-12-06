@@ -1,4 +1,6 @@
 # Debian (glibc), not Alpine: @livekit/rtc-node ships only glibc binaries.
+# Every stage is bookworm, so binaries built or copied here match the final
+# image's glibc.
 FROM node:24-bookworm-slim AS base
 RUN corepack enable
 WORKDIR /app
@@ -12,16 +14,45 @@ COPY src ./src
 RUN pnpm build
 
 FROM base AS prod-deps
-RUN pnpm install --frozen-lockfile --prod
+# TypeScript sources, typings and source maps aren't used at runtime (~20 MB).
+RUN pnpm install --frozen-lockfile --prod \
+  && find node_modules/.pnpm -type f \
+       \( -name '*.ts' -o -name '*.mts' -o -name '*.cts' -o -name '*.map' \) -delete
 
-FROM node:24-bookworm-slim
+# A minimal ffmpeg: only what decoding YouTube audio (WebM/Opus, M4A/AAC, and a
+# few fallbacks) from a pipe into raw PCM needs. Debian's ffmpeg package
+# brings ~400 MB of video, device and display libraries.
+FROM debian:bookworm-slim AS ffmpeg
+ARG FFMPEG_VERSION=9.1
+ARG FFMPEG_SHA256=0ac7c9b9806b58eda00a528dcba316a2f33d291d949438900efa811d04b051bd
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends build-essential ca-certificates curl \
+  && rm -rf /var/lib/apt/lists/*
+WORKDIR /src
+RUN curl -fsSL "https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n${FFMPEG_VERSION}.tar.gz" -o ffmpeg.tar.gz \
+  && echo "${FFMPEG_SHA256}  ffmpeg.tar.gz" | sha256sum -c - \
+  && tar -xzf ffmpeg.tar.gz --strip-components=1 \
+  && rm ffmpeg.tar.gz
+RUN ./configure \
+      --disable-everything --disable-autodetect --disable-doc --disable-debug \
+      --disable-ffplay --disable-ffprobe --disable-network --disable-x86asm \
+      --disable-avdevice --disable-swscale \
+      --enable-protocol=pipe,file \
+      --enable-demuxer=matroska,mov,ogg,mp3,aac,flac,wav,mpegts \
+      --enable-parser=opus,aac,aac_latm,mpegaudio,vorbis,flac \
+      --enable-decoder=opus,aac,aac_latm,mp3float,mp3,vorbis,flac,pcm_s16le \
+      --enable-filter=aresample,aformat,anull,abuffer,abuffersink \
+      --enable-encoder=pcm_s16le \
+      --enable-muxer=pcm_s16le \
+  && make -j"$(nproc)" ffmpeg \
+  && strip ffmpeg
+
+# Standalone yt-dlp (it bundles its own Python).
+FROM debian:bookworm-slim AS yt-dlp
 ARG TARGETARCH
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends ffmpeg ca-certificates curl \
+  && apt-get install -y --no-install-recommends ca-certificates curl \
   && rm -rf /var/lib/apt/lists/*
-
-# Standalone yt-dlp in a directory the bot's user owns, so it can update itself
-# on start (YouTube breaks old versions).
 RUN mkdir /opt/yt-dlp \
   && case "$TARGETARCH" in \
        amd64) asset=yt-dlp_linux ;; \
@@ -29,8 +60,19 @@ RUN mkdir /opt/yt-dlp \
        *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
      esac \
   && curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/$asset" -o /opt/yt-dlp/yt-dlp \
-  && chmod 755 /opt/yt-dlp/yt-dlp \
-  && chown -R node:node /opt/yt-dlp
+  && chmod 755 /opt/yt-dlp/yt-dlp
+
+# Plain Debian plus the node binary: the node image's npm, yarn, corepack and
+# headers aren't needed at runtime. No ca-certificates either: node and the
+# standalone yt-dlp each bundle their own root certificates.
+FROM debian:bookworm-slim
+RUN groupadd --gid 1000 node \
+  && useradd --uid 1000 --gid node --shell /bin/sh --create-home node
+COPY --from=base /usr/local/bin/node /usr/local/bin/node
+COPY --from=ffmpeg /src/ffmpeg /usr/local/bin/ffmpeg
+# Owned by the bot's user, so yt-dlp can update itself on start (YouTube
+# breaks old versions).
+COPY --from=yt-dlp --chown=node:node /opt/yt-dlp /opt/yt-dlp
 ENV PATH="/opt/yt-dlp:$PATH"
 
 WORKDIR /app
