@@ -193,6 +193,7 @@ pnpm typecheck
 pnpm lint
 pnpm build && pnpm spike '!roomid:example.org'   # call test: plays a 440 Hz tone
 docker compose run --rm callbard dist/spike.js '!roomid:example.org'   # the same, in Docker
+docker build -t callbard:dev . && docker/smoke-test.sh callbard:dev   # image check: TLS, ffmpeg, yt-dlp, crypto
 ```
 
 ## Contributing
