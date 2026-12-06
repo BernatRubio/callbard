@@ -7,6 +7,7 @@ describe("parseCommand", () => {
     expect(parseCommand("")).toBeNull();
     expect(parseCommand("!")).toBeNull();
     expect(parseCommand("!unknowncommand")).toBeNull(); // may belong to another bot
+    for (const key of ["!constructor", "!toString", "!__proto__"]) expect(parseCommand(key)).toBeNull();
   });
 
   it("parses !play with a URL or search text", () => {
