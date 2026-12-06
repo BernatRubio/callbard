@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyGain, CHANNELS, FRAME_BYTES, lastErrorLine, SAMPLES_PER_CHANNEL, toFrames } from "./pipeline.js";
+import { applyGain, CHANNELS, FRAME_BYTES, SAMPLES_PER_CHANNEL, toFrames } from "./pipeline.js";
 
 const FRAME_SAMPLES = SAMPLES_PER_CHANNEL * CHANNELS;
 
@@ -42,13 +42,5 @@ describe("applyGain", () => {
     const frame = new Int16Array([1000, -1000, 32767, -32768]);
     applyGain(frame, 0.5);
     expect([...frame]).toEqual([500, -500, 16384, -16384]);
-  });
-});
-
-describe("lastErrorLine", () => {
-  it("prefers ERROR lines, else the last line", () => {
-    expect(lastErrorLine("a\nERROR: boom\nb\n")).toBe("boom");
-    expect(lastErrorLine("x\npipe:0: Invalid data\n")).toBe("pipe:0: Invalid data");
-    expect(lastErrorLine("")).toBe("");
   });
 });

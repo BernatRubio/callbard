@@ -1,6 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import type { Readable } from "node:stream";
-import { buildStreamArgs } from "./youtube.js";
+import { buildStreamArgs, lastErrorLine } from "./youtube.js";
 
 export const SAMPLE_RATE = 48_000;
 /** Stereo. Listeners hear mono if their client doesn't negotiate stereo Opus. */
@@ -109,13 +109,4 @@ function tailOf(child: ChildProcess, max = 4096): () => string {
     tail = (tail + s).slice(-max);
   });
   return () => tail;
-}
-
-export function lastErrorLine(stderr: string): string {
-  const lines = stderr
-    .split("\n")
-    .map((l) => l.trim())
-    .filter(Boolean);
-  const error = [...lines].reverse().find((l) => l.startsWith("ERROR:"));
-  return (error ?? lines.at(-1) ?? "").replace(/^ERROR:\s*/, "");
 }

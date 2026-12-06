@@ -1,8 +1,6 @@
-export interface Track {
-  title: string;
-  /** Page URL handed to yt-dlp for streaming. */
-  url: string;
-  durationSec?: number | undefined;
+import type { ResolvedTrack } from "../audio/youtube.js";
+
+export interface Track extends ResolvedTrack {
   /** Matrix user ID of whoever queued it. */
   requestedBy: string;
 }

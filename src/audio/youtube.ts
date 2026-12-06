@@ -5,12 +5,13 @@ const execFileAsync = promisify(execFile);
 
 export interface ResolvedTrack {
   title: string;
+  /** Page URL handed to yt-dlp for streaming. */
   url: string;
   durationSec?: number | undefined;
 }
 
 /** Args every yt-dlp call shares. YouTube needs a JS runtime for its player challenges; node is always present. */
-export const YTDLP_COMMON_ARGS = ["--js-runtimes", "node", "--no-warnings", "--ignore-config"];
+const COMMON_ARGS = ["--js-runtimes", "node", "--no-warnings", "--ignore-config"];
 
 export function isUrl(query: string): boolean {
   return /^https?:\/\/\S+$/i.test(query.trim());
@@ -23,12 +24,12 @@ export function isUrl(query: string): boolean {
  */
 export function buildResolveArgs(query: string): string[] {
   const target = isUrl(query) ? query.trim() : `ytsearch1:${query.trim()}`;
-  return [...YTDLP_COMMON_ARGS, "--dump-single-json", "--flat-playlist", "--no-playlist", target];
+  return [...COMMON_ARGS, "--dump-single-json", "--flat-playlist", "--no-playlist", target];
 }
 
 /** Args to stream the best audio of one video to stdout. */
 export function buildStreamArgs(url: string): string[] {
-  return [...YTDLP_COMMON_ARGS, "--quiet", "--no-playlist", "--format", "bestaudio/best", "--output", "-", url];
+  return [...COMMON_ARGS, "--quiet", "--no-playlist", "--format", "bestaudio/best", "--output", "-", url];
 }
 
 interface YtDlpEntry {
@@ -37,7 +38,6 @@ interface YtDlpEntry {
   title?: string;
   url?: string;
   webpage_url?: string;
-  original_url?: string;
   duration?: number | null;
   ie_key?: string;
   entries?: (YtDlpEntry | null)[];
@@ -64,35 +64,34 @@ function entryUrl(e: YtDlpEntry): string | undefined {
   return undefined;
 }
 
-export class TrackResolver {
-  constructor(
-    private readonly ytdlpPath: string,
-    private readonly timeoutMs = 60_000,
-  ) {}
-
-  async resolve(query: string): Promise<ResolvedTrack[]> {
-    try {
-      const { stdout } = await execFileAsync(this.ytdlpPath, buildResolveArgs(query), {
-        timeout: this.timeoutMs,
-        maxBuffer: 64 * 1024 * 1024, // long playlists produce big JSON
-      });
-      return parseResolveOutput(stdout);
-    } catch (err) {
-      throw new Error(`yt-dlp could not resolve "${query}": ${ytdlpErrorMessage(err)}`, { cause: err });
-    }
+/** Turns a YouTube URL (video or playlist) or search text into tracks. */
+export async function resolveTracks(query: string, ytdlpPath: string): Promise<ResolvedTrack[]> {
+  try {
+    const { stdout } = await execFileAsync(ytdlpPath, buildResolveArgs(query), {
+      timeout: 60_000,
+      maxBuffer: 64 * 1024 * 1024, // long playlists produce big JSON
+    });
+    return parseResolveOutput(stdout);
+  } catch (err) {
+    throw new Error(`yt-dlp could not resolve "${query}": ${ytdlpErrorMessage(err)}`, { cause: err });
   }
 }
 
-/** Extracts yt-dlp's "ERROR: …" line from a failed exec, falling back to the error message. */
+/** Explains a failed yt-dlp run: its error line, else a missing binary, else the error itself. */
 export function ytdlpErrorMessage(err: unknown): string {
-  const stderr = (err as { stderr?: unknown }).stderr;
-  if (typeof stderr === "string") {
-    const line = stderr
-      .split("\n")
-      .reverse()
-      .find((l) => l.startsWith("ERROR:"));
-    if (line) return line.replace(/^ERROR:\s*/, "");
-  }
-  if ((err as { code?: unknown }).code === "ENOENT") return "yt-dlp is not installed or YTDLP_PATH is wrong";
+  const { stderr, code } = err as { stderr?: unknown; code?: unknown };
+  const line = typeof stderr === "string" ? lastErrorLine(stderr) : "";
+  if (line) return line;
+  if (code === "ENOENT") return "yt-dlp is not installed or YTDLP_PATH is wrong";
   return err instanceof Error ? err.message : String(err);
+}
+
+/** The last "ERROR: …" line of yt-dlp's (or ffmpeg's) stderr without its prefix, else the last line. */
+export function lastErrorLine(stderr: string): string {
+  const lines = stderr
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+  const error = lines.findLast((l) => l.startsWith("ERROR:"));
+  return (error ?? lines.at(-1) ?? "").replace(/^ERROR:\s*/, "");
 }

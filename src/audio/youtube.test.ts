@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { buildResolveArgs, buildStreamArgs, isUrl, parseResolveOutput, ytdlpErrorMessage } from "./youtube.js";
+import {
+  buildResolveArgs,
+  buildStreamArgs,
+  isUrl,
+  lastErrorLine,
+  parseResolveOutput,
+  ytdlpErrorMessage,
+} from "./youtube.js";
 
 describe("buildResolveArgs", () => {
   it("passes URLs through and turns text into a single-result search", () => {
@@ -76,5 +83,13 @@ describe("ytdlpErrorMessage", () => {
 
   it("explains a missing binary", () => {
     expect(ytdlpErrorMessage(Object.assign(new Error("spawn yt-dlp ENOENT"), { code: "ENOENT" }))).toMatch(/not installed/);
+  });
+});
+
+describe("lastErrorLine", () => {
+  it("prefers ERROR lines, else the last line", () => {
+    expect(lastErrorLine("a\nERROR: boom\nb\n")).toBe("boom");
+    expect(lastErrorLine("x\npipe:0: Invalid data\n")).toBe("pipe:0: Invalid data");
+    expect(lastErrorLine("")).toBe("");
   });
 });

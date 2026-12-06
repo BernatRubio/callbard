@@ -6,12 +6,10 @@ import {
   type AuthDict,
   type MatrixClient,
 } from "matrix-js-sdk";
-import { decodeRecoveryKey, type GeneratedSecretStorageKey } from "matrix-js-sdk/lib/crypto-api/index.js";
+import { decodeRecoveryKey } from "matrix-js-sdk/lib/crypto-api/index.js";
 import type { Config } from "../config.js";
 import type { Logger } from "../logger.js";
 import { StateStore } from "./state.js";
-
-const DEVICE_DISPLAY_NAME = "callbard";
 
 export interface BotClient {
   client: MatrixClient;
@@ -34,21 +32,27 @@ export async function startBotClient(cfg: Config, log: Logger): Promise<BotClien
     type: "m.login.password",
     identifier: { type: "m.id.user", user: cfg.userId },
     password: cfg.password,
-    initial_device_display_name: DEVICE_DISPLAY_NAME,
+    initial_device_display_name: "callbard",
   });
   await store.save({ deviceId: login.device_id, accessToken: login.access_token });
   log.info({ userId: login.user_id, deviceId: login.device_id }, "logged in as a new device");
 
-  const secretStorageKeys = new SecretStorageKeyCache();
+  // The SDK asks for the secret storage key (the recovery key) whenever it reads or writes secrets.
+  let secretStorageKey: Uint8Array<ArrayBuffer> | undefined;
   const client = createClient({
     baseUrl: cfg.homeserverUrl,
     userId: login.user_id,
     deviceId: login.device_id,
     accessToken: login.access_token,
-    cryptoCallbacks: { getSecretStorageKey: (opts) => secretStorageKeys.get(opts.keys) },
+    cryptoCallbacks: {
+      getSecretStorageKey: async ({ keys }) => {
+        const keyId = Object.keys(keys)[0];
+        return secretStorageKey && keyId !== undefined ? [keyId, secretStorageKey] : null;
+      },
+    },
   });
   await client.initRustCrypto({ useIndexedDB: false });
-  await setUpCrossSigning(client, cfg, store, secretStorageKeys, log);
+  await setUpCrossSigning(client, cfg, store, (key) => (secretStorageKey = key), log);
 
   await startSync(client);
   log.info("initial sync complete");
@@ -86,39 +90,25 @@ async function logOutPreviousDevice(cfg: Config, store: StateStore, log: Logger)
   await store.save({});
 }
 
-/** Supplies the secret storage key (recovery key) when the SDK needs to read or write secrets. */
-class SecretStorageKeyCache {
-  private key: Uint8Array<ArrayBuffer> | undefined;
-
-  set(key: Uint8Array<ArrayBuffer>): void {
-    this.key = key;
-  }
-
-  async get(keys: Record<string, unknown>): Promise<[string, Uint8Array<ArrayBuffer>] | null> {
-    const keyId = Object.keys(keys)[0];
-    if (!this.key || keyId === undefined) return null;
-    return [keyId, this.key];
-  }
-}
-
+/** Cross-signs this device with the keys in secret storage. On the first run, it creates those keys first. */
 async function setUpCrossSigning(
   client: MatrixClient,
   cfg: Config,
   store: StateStore,
-  keys: SecretStorageKeyCache,
+  setSecretStorageKey: (key: Uint8Array<ArrayBuffer>) => void,
   log: Logger,
 ): Promise<void> {
-  const crypto = client.getCrypto();
-  if (!crypto) throw new Error("encryption failed to initialise");
+  const crypto = client.getCrypto()!;
+  // A fresh device doesn't know the account's public cross-signing keys yet, and importing the
+  // private keys fails without them. downloadUncached=true runs the /keys/query first.
+  const hasCrossSigning = await crypto.userHasCrossSigningKeys(cfg.userId, true);
 
   const recoveryKey = cfg.recoveryKey ?? (await store.loadRecoveryKey());
   if (recoveryKey) {
     const decoded = decodeRecoveryKey(recoveryKey);
-    keys.set(decoded);
+    setSecretStorageKey(decoded);
     await assertRecoveryKeyMatches(client, decoded);
-    // A fresh device doesn't know the account's public cross-signing keys yet, and importing the
-    // private keys fails without them. downloadUncached=true runs the /keys/query first.
-    if (!(await crypto.userHasCrossSigningKeys(cfg.userId, true))) {
+    if (!hasCrossSigning) {
       throw new Error("A recovery key was given, but the account has no cross-signing keys on the server.");
     }
     // Imports the cross-signing keys from secret storage and signs this device.
@@ -127,7 +117,7 @@ async function setUpCrossSigning(
     return;
   }
 
-  if (await crypto.userHasCrossSigningKeys(cfg.userId, true)) {
+  if (hasCrossSigning) {
     throw new Error(
       "This account already has encryption set up (cross-signing keys exist), but no recovery key was given. " +
         "Set MATRIX_RECOVERY_KEY in .env to the account's recovery key. If it is lost, reset encryption for the " +
@@ -136,8 +126,8 @@ async function setUpCrossSigning(
   }
 
   log.info("first run: setting up cross-signing and secret storage");
-  const generated: GeneratedSecretStorageKey = await crypto.createRecoveryKeyFromPassphrase();
-  keys.set(generated.privateKey);
+  const generated = await crypto.createRecoveryKeyFromPassphrase();
+  setSecretStorageKey(generated.privateKey);
   await crypto.bootstrapCrossSigning({
     authUploadDeviceSigningKeys: (makeRequest) => authWithPassword(makeRequest, cfg),
   });
@@ -145,8 +135,7 @@ async function setUpCrossSigning(
     createSecretStorageKey: async () => generated,
     setupNewSecretStorage: true,
   });
-  if (!generated.encodedPrivateKey) throw new Error("SDK did not return an encoded recovery key");
-  await store.saveRecoveryKey(generated.encodedPrivateKey);
+  await store.saveRecoveryKey(generated.encodedPrivateKey!);
   log.warn(
     { path: store.recoveryKeyPath },
     "Generated a recovery key for the bot account and saved it. Back it up somewhere safe; " +
