@@ -2,7 +2,7 @@
   "name": "callbard",
   "version": "0.1.0",
   "private": true,
-  "description": "Matrix music bot: plays YouTube music in Element Call calls, including end-to-end encrypted rooms",
+  "description": "Self-hosted Matrix music bot: plays YouTube in Element Call (MatrixRTC) calls, end-to-end encrypted",
   "license": "MIT",
   "repository": {
     "type": "git",
@@ -19,7 +19,13 @@
     "livekit",
     "music-bot",
     "youtube",
-    "e2ee"
+    "e2ee",
+    "self-hosted",
+    "privacy",
+    "element",
+    "raspberry-pi",
+    "discord-music-bot-alternative",
+    "yt-dlp"
   ],
   "type": "module",
   "packageManager": "pnpm@12.25.1",
