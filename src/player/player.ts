@@ -1,25 +1,23 @@
-import { PauseGate, pumpPcm, volumeToGain, type Decoder } from "../audio/pipeline.js";
+import { applyGain, FRAME_MS, toFrames, type Decoder } from "../audio/pipeline.js";
 import type { Logger } from "../logger.js";
 import { describeTrack, formatDuration, Queue, type Track } from "./queue.js";
 
-/** Where PCM frames go: the LiveKit AudioSource, in production. */
-export interface AudioSink {
-  captureFrame(frame: Int16Array): Promise<void>;
-  /** Drops audio that is buffered but not yet sent. */
-  clearQueue(): void;
-  close(): Promise<void>;
-}
-
 /** The bot's presence in a room's call, as the player sees it. */
 export interface CallConnection {
-  readonly sink: AudioSink;
-  /** The number of call members other than the bot changed. */
-  on(event: "members", listener: (others: number) => void): unknown;
+  /** The call members changed. */
+  on(event: "members", listener: () => void): unknown;
   /** The call broke and can't recover. */
   on(event: "error", listener: (err: unknown) => void): unknown;
+  /** Joins the call. If that fails, it cleans up after itself. */
   join(): Promise<void>;
+  /** Leaves the call and releases it. Never rejects. */
   leave(): Promise<void>;
+  /** The number of call members other than the bot. */
   otherMemberCount(): number;
+  /** Resolves once the frame is buffered. Blocks while the buffer is full, which paces playback. */
+  sendFrame(frame: Int16Array): Promise<void>;
+  /** Drops audio that is buffered but not yet sent. */
+  dropBufferedAudio(): void;
 }
 
 export interface PlayerDeps {
@@ -31,9 +29,6 @@ export interface PlayerDeps {
   log: Logger;
 }
 
-export type PlayerState = "idle" | "playing" | "paused";
-
-const FRAME_MS = 10;
 /** Start decoding the next track this long before the current one ends. */
 const PREFETCH_LEAD_MS = 20_000;
 
@@ -43,25 +38,26 @@ const PREFETCH_LEAD_MS = 20_000;
  */
 export class Player {
   readonly queue = new Queue();
+  /** 0–100. */
   volume: number;
 
-  private readonly gate = new PauseGate();
   private call: CallConnection | undefined;
   private joining: Promise<void> | undefined;
   private looping = false;
+  /** Set while paused; resolving it lets the pump go on. */
+  private paused: PromiseWithResolvers<void> | undefined;
   private trackAbort: AbortController | undefined;
   private prefetched: { track: Track; decoder: Decoder } | undefined;
   private positionMs = 0;
-  private othersInCall = 0;
   private idleTimer: NodeJS.Timeout | undefined;
 
   constructor(private readonly deps: PlayerDeps) {
     this.volume = deps.defaultVolume;
   }
 
-  get state(): PlayerState {
+  get state(): "idle" | "playing" | "paused" {
     if (!this.queue.current) return "idle";
-    return this.gate.paused ? "paused" : "playing";
+    return this.paused ? "paused" : "playing";
   }
 
   get inCall(): boolean {
@@ -77,10 +73,8 @@ export class Player {
 
   private async openAndJoin(): Promise<void> {
     const call = this.deps.openCall();
-    call.on("members", (others) => {
-      if (this.call !== call) return;
-      this.othersInCall = others;
-      this.updateIdleTimer();
+    call.on("members", () => {
+      if (this.call === call) this.updateIdleTimer();
     });
     call.on("error", (err) => {
       if (this.call !== call) return;
@@ -88,14 +82,8 @@ export class Player {
       this.deps.notify("Lost the connection to the call.");
       void this.stop();
     });
-    try {
-      await call.join();
-    } catch (err) {
-      await call.sink.close().catch(() => {});
-      throw err;
-    }
+    await call.join();
     this.call = call;
-    this.othersInCall = call.otherMemberCount();
     this.updateIdleTimer();
   }
 
@@ -109,44 +97,33 @@ export class Player {
 
   skip(): Track | undefined {
     const current = this.queue.current;
-    if (!current) return undefined;
-    this.call?.sink.clearQueue();
-    this.gate.resume();
-    this.trackAbort?.abort();
+    if (current) this.endTrack();
     return current;
   }
 
   pause(): boolean {
     if (this.state !== "playing") return false;
-    this.gate.pause();
+    this.paused = Promise.withResolvers();
     this.updateIdleTimer();
     return true;
   }
 
   resume(): boolean {
     if (this.state !== "paused") return false;
-    this.gate.resume();
+    this.unpause();
     this.updateIdleTimer();
     return true;
-  }
-
-  setVolume(level: number): void {
-    this.volume = Math.min(100, Math.max(0, level));
   }
 
   /** Stops playback, clears the queue and leaves the call. */
   async stop(): Promise<void> {
     this.queue.reset();
-    this.trackAbort?.abort();
+    this.endTrack();
     this.dropPrefetch();
-    this.gate.resume();
+    this.clearIdleTimer();
     const call = this.call;
     this.call = undefined;
-    this.clearIdleTimer();
-    if (!call) return;
-    call.sink.clearQueue();
-    await call.leave().catch((err: unknown) => this.deps.log.warn({ err }, "error leaving call"));
-    await call.sink.close().catch(() => {});
+    await call?.leave();
   }
 
   nowPlaying(): string {
@@ -154,13 +131,13 @@ export class Player {
     if (!track) return "Nothing is playing.";
     const elapsed = formatDuration(this.positionMs / 1000);
     const total = track.durationSec ? ` / ${formatDuration(track.durationSec)}` : "";
-    const paused = this.gate.paused ? " (paused)" : "";
+    const paused = this.paused ? " (paused)" : "";
     return `Now playing: ${track.title} [${elapsed}${total}]${paused}\nRequested by ${track.requestedBy}`;
   }
 
   private async runLoop(): Promise<void> {
     this.looping = true;
-    this.clearIdleTimer();
+    this.updateIdleTimer();
     try {
       while (this.call) {
         const track = this.queue.next();
@@ -182,16 +159,15 @@ export class Player {
     const decoder = this.takeDecoder(track);
     abort.signal.addEventListener("abort", () => decoder.stop(), { once: true });
     try {
-      await pumpPcm(decoder.pcm, {
-        sink: async (frame) => {
-          await call.sink.captureFrame(frame);
-          this.positionMs += FRAME_MS;
-          this.maybePrefetch(track);
-        },
-        gain: () => volumeToGain(this.volume),
-        gate: this.gate,
-        signal: abort.signal,
-      });
+      for await (const frame of toFrames(decoder.pcm)) {
+        // While paused, stop reading: backpressure then holds ffmpeg and yt-dlp too.
+        await this.paused?.promise;
+        if (abort.signal.aborted) break;
+        applyGain(frame, (this.volume / 100) ** 2); // squared, because loudness is perceived roughly logarithmically
+        await call.sendFrame(frame);
+        this.positionMs += FRAME_MS;
+        this.maybePrefetch(track);
+      }
       if (!abort.signal.aborted) await decoder.finished;
     } catch (err) {
       if (!abort.signal.aborted) {
@@ -202,6 +178,18 @@ export class Player {
       decoder.stop();
       if (this.trackAbort === abort) this.trackAbort = undefined;
     }
+  }
+
+  /** Ends the current track right away, even if paused. */
+  private endTrack(): void {
+    this.call?.dropBufferedAudio();
+    this.unpause();
+    this.trackAbort?.abort();
+  }
+
+  private unpause(): void {
+    this.paused?.resolve();
+    this.paused = undefined;
   }
 
   /** Uses the prefetched decoder if it is for this track; otherwise starts one. */
@@ -237,14 +225,14 @@ export class Player {
   }
 
   private updateIdleTimer(): void {
-    const busy = this.looping && !this.gate.paused;
-    const shouldLeave = this.call !== undefined && (!busy || this.othersInCall === 0);
+    const busy = this.looping && !this.paused;
+    const shouldLeave = this.call !== undefined && (!busy || this.call.otherMemberCount() === 0);
     if (!shouldLeave) {
       this.clearIdleTimer();
     } else if (!this.idleTimer) {
       this.idleTimer = setTimeout(() => {
         this.idleTimer = undefined;
-        const reason = this.othersInCall === 0 ? "nobody else is in the call" : "nothing is playing";
+        const reason = this.call?.otherMemberCount() === 0 ? "nobody else is in the call" : "nothing is playing";
         this.deps.notify(`Leaving the call because ${reason}.`);
         void this.stop();
       }, this.deps.idleTimeoutMs);

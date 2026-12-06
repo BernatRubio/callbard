@@ -27,7 +27,7 @@ To run the bot you need a Matrix account for it; follow the README's **Setup**. 
 - **Words:** use the terms in [GLOSSARY.md](GLOSSARY.md) (call, call membership, media key, track, queue, player…) in code, comments and docs.
 - **Decisions:** read [docs/adr/](docs/adr/) before changing how the bot joins calls, handles encryption or logs in, and before upgrading `matrix-js-sdk` or `@livekit/rtc-node`. If you change one of those decisions, add a new ADR.
 - **Layout:**
-  - `src/player/`: playback logic (queue, pause, volume, idle timeout, prefetch). It's pure: the call, audio sink and decoder are injected, so tests use fakes. Put new playback behaviour here, test-first.
+  - `src/player/`: playback logic (queue, pause, volume, idle timeout, prefetch). It's pure: the call and decoder are injected, so tests use fakes. Put new playback behaviour here, test-first.
   - `src/call/`: MatrixRTC membership, media keys and the encrypted LiveKit publisher.
   - `src/matrix/`: login, encryption, invites and command parsing. `src/bot.ts` routes commands to one player per room.
   - `src/audio/`: `yt-dlp | ffmpeg` to 48 kHz stereo PCM in 10 ms frames.

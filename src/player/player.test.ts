@@ -3,21 +3,16 @@ import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pino } from "pino";
 import { FRAME_BYTES, type Decoder } from "../audio/pipeline.js";
-import { Player, type AudioSink, type CallConnection } from "./player.js";
+import { Player, type CallConnection } from "./player.js";
 import type { Track } from "./queue.js";
 
 const track = (title: string): Track => ({ title, url: `https://yt/${title}`, requestedBy: "@u:hs" });
 
-class FakeCall extends EventEmitter<{ members: [number]; error: [unknown] }> implements CallConnection {
-  others = 1;
+class FakeCall extends EventEmitter<{ members: []; error: [unknown] }> implements CallConnection {
+  private others = 1;
   joined = false;
   left = false;
   frames: Int16Array[] = [];
-  sink: AudioSink = {
-    captureFrame: async (f) => void this.frames.push(f),
-    clearQueue: vi.fn(),
-    close: vi.fn(async () => {}),
-  };
   async join() {
     this.joined = true;
   }
@@ -27,6 +22,14 @@ class FakeCall extends EventEmitter<{ members: [number]; error: [unknown] }> imp
   otherMemberCount() {
     return this.others;
   }
+  setOthers(n: number) {
+    this.others = n;
+    this.emit("members");
+  }
+  async sendFrame(frame: Int16Array) {
+    this.frames.push(frame);
+  }
+  dropBufferedAudio() {}
 }
 
 /** A decoder whose PCM the test pushes by hand. */
@@ -52,14 +55,13 @@ class FakeDecoder implements Decoder {
   }
 }
 
-function setup(opts: { others?: number } = {}) {
+function setup() {
   const calls: FakeCall[] = [];
   const decoders: FakeDecoder[] = [];
   const notices: string[] = [];
   const player = new Player({
     openCall: () => {
       const c = new FakeCall();
-      c.others = opts.others ?? 1;
       calls.push(c);
       return c;
     },
@@ -136,11 +138,27 @@ describe("Player", () => {
     expect(player.pause()).toBe(false);
   });
 
+  it("skip() while paused moves on to the next track", async () => {
+    const { player, calls, decoders } = setup();
+    await player.enqueue([track("a"), track("b")]);
+    await tick();
+    player.pause();
+    decoders[0]!.frames(1);
+    await tick();
+    expect(player.skip()?.title).toBe("a");
+    await tick();
+    expect(decoders[0]!.stopped).toBe(true);
+    expect(player.state).toBe("playing");
+    decoders[1]!.frames(1);
+    await tick();
+    expect(calls[0]!.frames).toHaveLength(1); // only b's frame; a's was dropped
+  });
+
   it("applies the volume as a gain", async () => {
     const { player, calls, decoders } = setup();
     await player.enqueue([track("a")]);
     await tick();
-    player.setVolume(50); // gain 0.25
+    player.volume = 50; // gain 0.25
     decoders[0]!.pcm.write(Buffer.alloc(FRAME_BYTES, 0).fill(Buffer.from([0x00, 0x10]))); // 4096
     await tick();
     expect(calls[0]!.frames[0]![0]).toBe(1024);
@@ -154,7 +172,6 @@ describe("Player", () => {
     await tick();
     expect(decoders[0]!.stopped).toBe(true);
     expect(calls[0]!.left).toBe(true);
-    expect(calls[0]!.sink.close).toHaveBeenCalled();
     expect(player.state).toBe("idle");
     expect(player.queue.upcoming).toHaveLength(0);
     expect(player.inCall).toBe(false);
@@ -194,13 +211,25 @@ describe("Player", () => {
     const { player, calls, notices } = setup();
     await player.enqueue([track("a")]);
     await tick();
-    calls[0]!.emit("members", 0);
+    calls[0]!.setOthers(0);
     await vi.advanceTimersByTimeAsync(59_000);
-    calls[0]!.emit("members", 1); // someone came back
+    calls[0]!.setOthers(1); // someone came back
     await vi.advanceTimersByTimeAsync(60_000);
     expect(calls[0]!.left).toBe(false);
 
-    calls[0]!.emit("members", 0);
+    calls[0]!.setOthers(0);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls[0]!.left).toBe(true);
+    expect(notices.at(-1)).toBe("Leaving the call because nobody else is in the call.");
+  });
+
+  it("leaves an empty call even when playback starts there", async () => {
+    const { player, calls, notices } = setup();
+    await player.join();
+    calls[0]!.setOthers(0);
+    await player.enqueue([track("a")]);
+    await tick();
+    expect(player.state).toBe("playing");
     await vi.advanceTimersByTimeAsync(60_000);
     expect(calls[0]!.left).toBe(true);
     expect(notices.at(-1)).toBe("Leaving the call because nobody else is in the call.");

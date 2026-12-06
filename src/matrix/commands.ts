@@ -55,8 +55,9 @@ export const HELP_TEXT = [
 export function parseCommand(body: string): ParseResult | null {
   const match = /^\s*!(\S+)(?:\s+([\s\S]*))?$/.exec(body);
   if (!match) return null;
-  const name = ALIASES[match[1]!.toLowerCase()];
-  if (!name) return null;
+  const word = match[1]!.toLowerCase();
+  if (!Object.hasOwn(ALIASES, word)) return null;
+  const name = ALIASES[word]!;
   const arg = (match[2] ?? "").trim();
 
   switch (name) {
