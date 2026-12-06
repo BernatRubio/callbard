@@ -14,7 +14,7 @@ callbard is an open-source Matrix bot that joins a room's call (Element Call / M
 - `src/matrix/`: login, encryption, invites, command parsing. `src/bot.ts` routes commands to one `Player` per room.
 - `src/audio/`: `yt-dlp | ffmpeg` to 48 kHz stereo s16le, cut into 10 ms frames.
 - `src/spike.ts`: plays a 440 Hz tone into a real call. It's the end-to-end check for the call path.
-- `Dockerfile`, `docker/entrypoint.sh`, `compose.yaml`: the multi-arch image published to GHCR by `.github/workflows/docker.yml`. It must stay on a glibc base (rtc-node has no musl binaries) and update yt-dlp on start.
+- `Dockerfile`, `docker/entrypoint.sh`, `compose.yaml`: the multi-arch image published to GHCR by `.github/workflows/docker.yml`. It must stay on a glibc base (rtc-node has no musl binaries) and update yt-dlp on start. It starts as root only to make the data volume owned by `node`, then drops to `node`, so users never need to `chown` it.
 
 ## Verifying changes
 

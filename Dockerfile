@@ -46,6 +46,7 @@ ENV NODE_ENV=production \
     XDG_CACHE_HOME=/app/data/cache
 VOLUME /app/data
 
-USER node
+# No `USER node`: the entrypoint starts as root only to fix the data volume's
+# ownership, then drops to `node` before running anything else.
 ENTRYPOINT ["callbard-entrypoint"]
 CMD ["dist/index.js"]
