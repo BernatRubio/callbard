@@ -44,8 +44,11 @@ export function applyGain(frame: Int16Array, gain: number): void {
   for (let i = 0; i < frame.length; i++) frame[i] = Math.round(frame[i]! * gain);
 }
 
-/** ffmpeg turns whatever yt-dlp downloads into raw PCM in our format. */
-const FFMPEG_ARGS = [
+/**
+ * ffmpeg turns whatever yt-dlp downloads into raw PCM in our format.
+ * Exported for the Docker image's smoke test (docker/smoke/check.mjs).
+ */
+export const FFMPEG_ARGS = [
   "-hide_banner", "-loglevel", "error",
   "-i", "pipe:0", "-vn",
   "-f", "s16le", "-acodec", "pcm_s16le", "-ac", String(CHANNELS), "-ar", String(SAMPLE_RATE),

@@ -14,13 +14,17 @@ callbard is an open-source Matrix bot that joins a room's call (Element Call / M
 - `src/matrix/`: login, encryption, invites, command parsing. `src/bot.ts` routes commands to one `Player` per room.
 - `src/audio/`: `yt-dlp | ffmpeg` to 48 kHz stereo s16le, cut into 10 ms frames.
 - `src/spike.ts`: plays a 440 Hz tone into a real call. It's the end-to-end check for the call path.
-- `Dockerfile`, `docker/entrypoint.sh`, `compose.yaml`: the multi-arch image published to GHCR by `.github/workflows/docker.yml`. It must stay on a glibc base (rtc-node has no musl binaries) and update yt-dlp on start. It starts as root only to make the data volume owned by `node`, then drops to `node`, so users never need to `chown` it. Its ffmpeg is built from source with only the audio demuxers, parsers and decoders listed in the `Dockerfile`: if a track's format fails to decode only in Docker, add it there.
+- `Dockerfile`, `docker/entrypoint.sh`, `compose.yaml`: the multi-arch image published to GHCR by `.github/workflows/docker.yml`. It must stay on a glibc base (rtc-node has no musl binaries) and update yt-dlp on start. It starts as root only to make the data volume owned by `node`, then drops to `node`, so users never need to `chown` it. Its ffmpeg is built from source with only the audio demuxers, parsers and decoders listed in the `Dockerfile`: if a track's format fails to decode only in Docker, add it there. Keep `/etc/ssl/certs/ca-certificates.crt` in the image: rtc-node's native code connects to LiveKit with the system's root certificates, unlike node and yt-dlp.
 
 ## Verifying changes
 
 `pnpm test`, `pnpm typecheck` and `pnpm lint` must pass. Unit tests can't prove that Element can decrypt and play the audio. After touching `src/call/` or upgrading `matrix-js-sdk` or `@livekit/rtc-node`, ask the user to:
 1. run `pnpm build && pnpm spike '<room id>'` with a call open in Element;
 2. confirm they hear the tone.
+
+After touching the `Dockerfile`, `docker/` or anything the image copies in, and always before tagging a release with image changes:
+1. `docker build -t callbard:dev . && docker/smoke-test.sh callbard:dev` must pass (CI runs it on amd64 and arm64 before pushing). Add a check to `docker/smoke/check.mjs` for anything new the image must provide.
+2. Ask the user to run that image with their `.env` (`docker run --rm -it --env-file .env -v "$PWD/data:/app/data" callbard:dev`), send `!play` in a call, and confirm they hear it. Don't tag the release until they have.
 
 ## Gotchas
 
