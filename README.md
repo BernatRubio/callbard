@@ -25,7 +25,7 @@ Listeners join from any Matrix client that supports **MatrixRTC** calls, the kin
 | [Element X](https://element.io/download) | iOS, Android | ✅ Works |
 | [Cinny](https://cinny.in) | Web, Windows, macOS, Linux | ✅ Works |
 | [Sable](https://sable.moe) | Web, Windows, macOS, Linux, iOS, Android | ✅ Works |
-| [FluffyChat](https://fluffy.chat) | iOS, Android, Linux, Web | ❌ Doesn't work |
+| [FluffyChat](https://fluffy.chat) | Web, Linux, iOS, Android | ❌ Doesn't work |
 | [Lightning](https://www.lightning-matrix.org) | Windows, macOS, Linux | ❔ Not tested yet |
 
 The list comes from [matrix.org's client directory](https://matrix.org/ecosystem/clients/), filtered by "Voice and Video Calls (MatrixRTC)", plus other clients that have been tried. Tried callbard with another client? Say how it went in [Discussions](https://github.com/BernatRubio/callbard/discussions) so this table stays accurate.
