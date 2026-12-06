@@ -63,11 +63,15 @@ RUN mkdir /opt/yt-dlp \
   && chmod 755 /opt/yt-dlp/yt-dlp
 
 # Plain Debian plus the node binary: the node image's npm, yarn, corepack and
-# headers aren't needed at runtime. No ca-certificates either: node and the
-# standalone yt-dlp each bundle their own root certificates.
+# headers aren't needed at runtime.
 FROM debian:bookworm-slim
 RUN groupadd --gid 1000 node \
   && useradd --uid 1000 --gid node --shell /bin/sh --create-home node
+# rtc-node's native library connects to LiveKit with the system's root
+# certificates, so the CA bundle is required (without it the bot can't join a
+# call). Only the bundle file is copied: the ca-certificates package would also
+# pull in openssl.
+COPY --from=yt-dlp /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY --from=base /usr/local/bin/node /usr/local/bin/node
 COPY --from=ffmpeg /src/ffmpeg /usr/local/bin/ffmpeg
 # Owned by the bot's user, so yt-dlp can update itself on start (YouTube
