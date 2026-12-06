@@ -14,7 +14,7 @@ Music bot for Matrix calls. callbard joins a room's call (Element Call / MatrixR
 
 - A Matrix account for the bot, on a homeserver that:
   - allows password login;
-  - advertises an Element Call (LiveKit) backend, via `org.matrix.msc4143.rtc_foci` in `.well-known/matrix/client` or `/_matrix/client/v1/rtc/transports`.
+  - advertises an Element Call (LiveKit) backend, via `org.matrix.msc4143.rtc_foci` in `.well-known/matrix/client` or MSC4143's `rtc/transports` endpoint.
 
   matrix.org meets both. If Element Call works on your homeserver, the bot should too.
 - Either Docker (the image includes everything else), or Node 24+, [pnpm](https://pnpm.io), ffmpeg and [yt-dlp](https://github.com/yt-dlp/yt-dlp).

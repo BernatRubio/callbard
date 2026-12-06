@@ -4,4 +4,4 @@ Element Call gives each participant its own media key. In `@livekit/rtc-node` 1.
 
 We fix it with `pnpm patch` (`patches/@livekit__rtc-node@1.2.3.patch`, giving `setKey(identity, index, key)`) and pin the exact version, because the patch only applies to 1.2.3. We reach the provider through the private `room.e2eeManager.keyProvider`.
 
-**When upgrading rtc-node:** check whether upstream `setKey` takes the key. If it does, drop the patch and adapt `MediaKeyRing`. Then re-run `pnpm spike` against a real Element call, because the unit tests can't prove that Element can decrypt the audio.
+**When upgrading rtc-node:** check whether upstream `setKey` takes the key. If it does, drop the patch and adapt `LivekitPublisher.setKey`. Then re-run `pnpm spike` against a real Element call, because the unit tests can't prove that Element can decrypt the audio.

@@ -9,8 +9,8 @@ callbard is an open-source Matrix bot that joins a room's call (Element Call / M
 
 ## Layout
 
-- `src/player/`: playback logic: queue, pause, volume, idle timeout, prefetch. It's pure; the call, audio sink and decoder are injected (`CallConnection`, `AudioSink`, `Decoder`), so player tests use fakes. Put new playback behaviour here, test-first.
-- `src/call/`: MatrixRTC membership and media keys (`rtcSession.ts`), the encrypted LiveKit publisher (`livekit.ts`), and the adapter that turns them into a `CallConnection` (`connection.ts`).
+- `src/player/`: playback logic: queue, pause, volume, idle timeout, prefetch. It's pure; the call and decoder are injected (`CallConnection`, `Decoder`), so player tests use fakes. Put new playback behaviour here, test-first.
+- `src/call/`: `CallSession` (`rtcSession.ts`) is the player's `CallConnection`: MatrixRTC membership and media keys, plus the encrypted LiveKit publisher (`livekit.ts`).
 - `src/matrix/`: login, encryption, invites, command parsing. `src/bot.ts` routes commands to one `Player` per room.
 - `src/audio/`: `yt-dlp | ffmpeg` to 48 kHz stereo s16le, cut into 10 ms frames.
 - `src/spike.ts`: plays a 440 Hz tone into a real call. It's the end-to-end check for the call path.
