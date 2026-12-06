@@ -1,14 +1,33 @@
-# callbard: a music bot for Matrix
+# callbard: a self-hosted music bot for Matrix calls
 
 [![CI](https://github.com/BernatRubio/callbard/actions/workflows/ci.yml/badge.svg)](https://github.com/BernatRubio/callbard/actions/workflows/ci.yml)
 [![Docker image](https://github.com/BernatRubio/callbard/actions/workflows/docker.yml/badge.svg)](https://github.com/BernatRubio/callbard/pkgs/container/callbard)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-callbard is a self-hosted **Matrix music bot**. It joins a room's call (Element Call / MatrixRTC) and plays music from YouTube to everyone in it, like a Discord music bot but for Matrix and Element. Listen together with friends without anyone sharing their screen or their computer's audio.
+**A private, self-hosted alternative to Discord music bots, for Matrix.** callbard joins a room's call (Element Call / MatrixRTC) and plays music from YouTube to everyone in it, end-to-end encrypted.
 
-- Works in end-to-end encrypted rooms. The call audio is end-to-end encrypted too.
-- `!play <YouTube URL or search>` queues a song. A playlist link queues every song in it.
-- Runs with Docker or anywhere Node 24 runs (Linux x64/arm64, macOS). It is light enough for a Raspberry Pi 4, and a systemd guide is included.
+Invite the bot to a Matrix room, start a call, and type `!play` followed by a song name or a YouTube link. Everyone in the call hears the same music at the same time, and nobody has to share their screen or their computer's audio. You run the bot yourself, with its own Matrix account, on any machine you own, from a VPS to a Raspberry Pi at home.
+
+## Why callbard
+
+- **Private.** It works in end-to-end encrypted rooms, and the call audio is end-to-end encrypted with the same media keys as Element Call. The call server (LiveKit) only relays encrypted audio. There is no telemetry and no hosted bot service: commands and replies are ordinary Matrix messages in your room. The only outside service is YouTube, which sees requests from the bot's server, not from listeners.
+- **Self-hosted.** It runs on your own hardware with Docker (x64 and arm64) or Node 24, and is light enough for a Raspberry Pi 4. A systemd guide is included. It works with any homeserver that has an Element Call backend, so you control its account, its data and when it updates.
+- **Simple.** `!play` takes a YouTube link, a search or a whole playlist. There's a queue, pause, skip and volume, and the bot leaves the call by itself when it's idle.
+- **Open source.** MIT-licensed TypeScript. Contributions are welcome.
+
+## Supported clients
+
+Listeners join from any Matrix client that supports **MatrixRTC** calls, the kind Element Call uses. Clients that only have 1:1 or Jitsi calls use a different system and can't hear the bot.
+
+| Client | Platforms | Status with callbard |
+|---|---|---|
+| [Element](https://element.io/download) Web / Desktop | Web, Windows, macOS, Linux | Tested |
+| [Element X](https://element.io/download) | iOS, Android | Tested |
+| [Cinny](https://cinny.in) | Web, Windows, macOS, Linux | Has MatrixRTC calls; not yet tested |
+| [Sable](https://sable.moe) | Web, Windows, macOS, Linux, iOS, Android | Has MatrixRTC calls (experimental); not yet tested |
+| [Lightning](https://www.lightning-matrix.org) | Windows, macOS, Linux | Has MatrixRTC calls (experimental); not yet tested |
+
+The list comes from [matrix.org's client directory](https://matrix.org/ecosystem/clients/), filtered by "Voice and Video Calls (MatrixRTC)". Tried callbard with another client? Say how it went in [Discussions](https://github.com/BernatRubio/callbard/discussions) so this table stays accurate.
 
 ## Requirements
 
@@ -18,7 +37,7 @@ callbard is a self-hosted **Matrix music bot**. It joins a room's call (Element 
 
   matrix.org meets both. If Element Call works on your homeserver, the bot should too.
 - Either Docker (the image includes everything else), or Node 24+, [pnpm](https://pnpm.io), ffmpeg and [yt-dlp](https://github.com/yt-dlp/yt-dlp).
-- Listeners use an Element client with Element Call (Element Web/Desktop, Element X).
+- Listeners use a client with MatrixRTC calls (see [Supported clients](#supported-clients)).
 
 ## Commands
 
