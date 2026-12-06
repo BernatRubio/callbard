@@ -2,24 +2,22 @@ import { applyGain, FRAME_MS, toFrames, type Decoder } from "../audio/pipeline.j
 import type { Logger } from "../logger.js";
 import { describeTrack, formatDuration, Queue, type Track } from "./queue.js";
 
-/** Where PCM frames go: the LiveKit AudioSource, in production. */
-export interface AudioSink {
-  captureFrame(frame: Int16Array): Promise<void>;
-  /** Drops audio that is buffered but not yet sent. */
-  clearQueue(): void;
-  close(): Promise<void>;
-}
-
 /** The bot's presence in a room's call, as the player sees it. */
 export interface CallConnection {
-  readonly sink: AudioSink;
-  /** The number of call members other than the bot changed. */
-  on(event: "members", listener: (others: number) => void): unknown;
+  /** The call members changed. */
+  on(event: "members", listener: () => void): unknown;
   /** The call broke and can't recover. */
   on(event: "error", listener: (err: unknown) => void): unknown;
+  /** Joins the call. If that fails, it cleans up after itself. */
   join(): Promise<void>;
+  /** Leaves the call and releases it. Never rejects. */
   leave(): Promise<void>;
+  /** The number of call members other than the bot. */
   otherMemberCount(): number;
+  /** Resolves once the frame is buffered. Blocks while the buffer is full, which paces playback. */
+  sendFrame(frame: Int16Array): Promise<void>;
+  /** Drops audio that is buffered but not yet sent. */
+  dropBufferedAudio(): void;
 }
 
 export interface PlayerDeps {
@@ -51,7 +49,6 @@ export class Player {
   private trackAbort: AbortController | undefined;
   private prefetched: { track: Track; decoder: Decoder } | undefined;
   private positionMs = 0;
-  private othersInCall = 0;
   private idleTimer: NodeJS.Timeout | undefined;
 
   constructor(private readonly deps: PlayerDeps) {
@@ -76,10 +73,8 @@ export class Player {
 
   private async openAndJoin(): Promise<void> {
     const call = this.deps.openCall();
-    call.on("members", (others) => {
-      if (this.call !== call) return;
-      this.othersInCall = others;
-      this.updateIdleTimer();
+    call.on("members", () => {
+      if (this.call === call) this.updateIdleTimer();
     });
     call.on("error", (err) => {
       if (this.call !== call) return;
@@ -87,14 +82,8 @@ export class Player {
       this.deps.notify("Lost the connection to the call.");
       void this.stop();
     });
-    try {
-      await call.join();
-    } catch (err) {
-      await call.sink.close().catch(() => {});
-      throw err;
-    }
+    await call.join();
     this.call = call;
-    this.othersInCall = call.otherMemberCount();
     this.updateIdleTimer();
   }
 
@@ -134,9 +123,7 @@ export class Player {
     this.clearIdleTimer();
     const call = this.call;
     this.call = undefined;
-    if (!call) return;
-    await call.leave().catch((err: unknown) => this.deps.log.warn({ err }, "error leaving call"));
-    await call.sink.close().catch(() => {});
+    await call?.leave();
   }
 
   nowPlaying(): string {
@@ -177,7 +164,7 @@ export class Player {
         await this.paused?.promise;
         if (abort.signal.aborted) break;
         applyGain(frame, (this.volume / 100) ** 2); // squared, because loudness is perceived roughly logarithmically
-        await call.sink.captureFrame(frame);
+        await call.sendFrame(frame);
         this.positionMs += FRAME_MS;
         this.maybePrefetch(track);
       }
@@ -195,7 +182,7 @@ export class Player {
 
   /** Ends the current track right away, even if paused. */
   private endTrack(): void {
-    this.call?.sink.clearQueue();
+    this.call?.dropBufferedAudio();
     this.unpause();
     this.trackAbort?.abort();
   }
@@ -239,13 +226,13 @@ export class Player {
 
   private updateIdleTimer(): void {
     const busy = this.looping && !this.paused;
-    const shouldLeave = this.call !== undefined && (!busy || this.othersInCall === 0);
+    const shouldLeave = this.call !== undefined && (!busy || this.call.otherMemberCount() === 0);
     if (!shouldLeave) {
       this.clearIdleTimer();
     } else if (!this.idleTimer) {
       this.idleTimer = setTimeout(() => {
         this.idleTimer = undefined;
-        const reason = this.othersInCall === 0 ? "nobody else is in the call" : "nothing is playing";
+        const reason = this.call?.otherMemberCount() === 0 ? "nobody else is in the call" : "nothing is playing";
         this.deps.notify(`Leaving the call because ${reason}.`);
         void this.stop();
       }, this.deps.idleTimeoutMs);

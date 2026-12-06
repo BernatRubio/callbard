@@ -10,7 +10,7 @@ import {
 } from "matrix-js-sdk";
 import { startDecoder } from "./audio/pipeline.js";
 import { TrackResolver } from "./audio/youtube.js";
-import { openCallConnection } from "./call/connection.js";
+import { CallSession } from "./call/rtcSession.js";
 import type { Config } from "./config.js";
 import type { Logger } from "./logger.js";
 import { HELP_TEXT, parseCommand, type Command } from "./matrix/commands.js";
@@ -154,7 +154,7 @@ export class MusicBot {
     if (!player) {
       const log = this.log.child({ roomId: room.roomId });
       player = new Player({
-        openCall: () => openCallConnection(this.client, room, log),
+        openCall: () => new CallSession(this.client, room, log),
         startDecoder: (url) => startDecoder(url, this.cfg.ytdlpPath, this.cfg.ffmpegPath),
         notify: (text) => this.reply(room, text),
         idleTimeoutMs: this.cfg.idleTimeoutMs,
