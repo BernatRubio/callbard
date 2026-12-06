@@ -223,6 +223,18 @@ describe("Player", () => {
     expect(notices.at(-1)).toBe("Leaving the call because nobody else is in the call.");
   });
 
+  it("leaves an empty call even when playback starts there", async () => {
+    const { player, calls, notices } = setup();
+    await player.join();
+    calls[0]!.setOthers(0);
+    await player.enqueue([track("a")]);
+    await tick();
+    expect(player.state).toBe("playing");
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(calls[0]!.left).toBe(true);
+    expect(notices.at(-1)).toBe("Leaving the call because nobody else is in the call.");
+  });
+
   it("join() alone joins once and starts the idle timer", async () => {
     const { player, calls } = setup();
     await Promise.all([player.join(), player.join()]);

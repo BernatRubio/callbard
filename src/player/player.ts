@@ -137,7 +137,7 @@ export class Player {
 
   private async runLoop(): Promise<void> {
     this.looping = true;
-    this.clearIdleTimer();
+    this.updateIdleTimer();
     try {
       while (this.call) {
         const track = this.queue.next();
