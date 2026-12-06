@@ -40,6 +40,11 @@ export class CallSession extends EventEmitter<{ members: []; error: [unknown] }>
       const serviceUrl = await discoverLivekitServiceUrl(this.client, this.log);
       this.log.info({ serviceUrl }, "joining call");
 
+      // The client syncs with lazy-loaded members, and the session ignores call memberships of users it
+      // doesn't know are in the room: it would neither count them nor send them our media key.
+      await this.room.loadMembersIfNeeded();
+      await this.session.ensureRecalculateSessionMembers();
+
       this.session.on(MatrixRTCSessionEvent.MembershipsChanged, this.onMemberships);
       this.session.on(MatrixRTCSessionEvent.MembershipManagerError, this.onManagerError);
       // Compatibility mode (org.matrix.msc3401.call.member state event), which Element Call uses by default.
