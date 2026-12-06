@@ -136,11 +136,27 @@ describe("Player", () => {
     expect(player.pause()).toBe(false);
   });
 
+  it("skip() while paused moves on to the next track", async () => {
+    const { player, calls, decoders } = setup();
+    await player.enqueue([track("a"), track("b")]);
+    await tick();
+    player.pause();
+    decoders[0]!.frames(1);
+    await tick();
+    expect(player.skip()?.title).toBe("a");
+    await tick();
+    expect(decoders[0]!.stopped).toBe(true);
+    expect(player.state).toBe("playing");
+    decoders[1]!.frames(1);
+    await tick();
+    expect(calls[0]!.frames).toHaveLength(1); // only b's frame; a's was dropped
+  });
+
   it("applies the volume as a gain", async () => {
     const { player, calls, decoders } = setup();
     await player.enqueue([track("a")]);
     await tick();
-    player.setVolume(50); // gain 0.25
+    player.volume = 50; // gain 0.25
     decoders[0]!.pcm.write(Buffer.alloc(FRAME_BYTES, 0).fill(Buffer.from([0x00, 0x10]))); // 4096
     await tick();
     expect(calls[0]!.frames[0]![0]).toBe(1024);

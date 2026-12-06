@@ -1,4 +1,4 @@
-import { PauseGate, pumpPcm, volumeToGain, type Decoder } from "../audio/pipeline.js";
+import { applyGain, FRAME_MS, toFrames, type Decoder } from "../audio/pipeline.js";
 import type { Logger } from "../logger.js";
 import { describeTrack, formatDuration, Queue, type Track } from "./queue.js";
 
@@ -31,9 +31,6 @@ export interface PlayerDeps {
   log: Logger;
 }
 
-export type PlayerState = "idle" | "playing" | "paused";
-
-const FRAME_MS = 10;
 /** Start decoding the next track this long before the current one ends. */
 const PREFETCH_LEAD_MS = 20_000;
 
@@ -43,12 +40,14 @@ const PREFETCH_LEAD_MS = 20_000;
  */
 export class Player {
   readonly queue = new Queue();
+  /** 0–100. */
   volume: number;
 
-  private readonly gate = new PauseGate();
   private call: CallConnection | undefined;
   private joining: Promise<void> | undefined;
   private looping = false;
+  /** Set while paused; resolving it lets the pump go on. */
+  private paused: PromiseWithResolvers<void> | undefined;
   private trackAbort: AbortController | undefined;
   private prefetched: { track: Track; decoder: Decoder } | undefined;
   private positionMs = 0;
@@ -59,9 +58,9 @@ export class Player {
     this.volume = deps.defaultVolume;
   }
 
-  get state(): PlayerState {
+  get state(): "idle" | "playing" | "paused" {
     if (!this.queue.current) return "idle";
-    return this.gate.paused ? "paused" : "playing";
+    return this.paused ? "paused" : "playing";
   }
 
   get inCall(): boolean {
@@ -109,42 +108,33 @@ export class Player {
 
   skip(): Track | undefined {
     const current = this.queue.current;
-    if (!current) return undefined;
-    this.call?.sink.clearQueue();
-    this.gate.resume();
-    this.trackAbort?.abort();
+    if (current) this.endTrack();
     return current;
   }
 
   pause(): boolean {
     if (this.state !== "playing") return false;
-    this.gate.pause();
+    this.paused = Promise.withResolvers();
     this.updateIdleTimer();
     return true;
   }
 
   resume(): boolean {
     if (this.state !== "paused") return false;
-    this.gate.resume();
+    this.unpause();
     this.updateIdleTimer();
     return true;
-  }
-
-  setVolume(level: number): void {
-    this.volume = Math.min(100, Math.max(0, level));
   }
 
   /** Stops playback, clears the queue and leaves the call. */
   async stop(): Promise<void> {
     this.queue.reset();
-    this.trackAbort?.abort();
+    this.endTrack();
     this.dropPrefetch();
-    this.gate.resume();
+    this.clearIdleTimer();
     const call = this.call;
     this.call = undefined;
-    this.clearIdleTimer();
     if (!call) return;
-    call.sink.clearQueue();
     await call.leave().catch((err: unknown) => this.deps.log.warn({ err }, "error leaving call"));
     await call.sink.close().catch(() => {});
   }
@@ -154,7 +144,7 @@ export class Player {
     if (!track) return "Nothing is playing.";
     const elapsed = formatDuration(this.positionMs / 1000);
     const total = track.durationSec ? ` / ${formatDuration(track.durationSec)}` : "";
-    const paused = this.gate.paused ? " (paused)" : "";
+    const paused = this.paused ? " (paused)" : "";
     return `Now playing: ${track.title} [${elapsed}${total}]${paused}\nRequested by ${track.requestedBy}`;
   }
 
@@ -182,16 +172,15 @@ export class Player {
     const decoder = this.takeDecoder(track);
     abort.signal.addEventListener("abort", () => decoder.stop(), { once: true });
     try {
-      await pumpPcm(decoder.pcm, {
-        sink: async (frame) => {
-          await call.sink.captureFrame(frame);
-          this.positionMs += FRAME_MS;
-          this.maybePrefetch(track);
-        },
-        gain: () => volumeToGain(this.volume),
-        gate: this.gate,
-        signal: abort.signal,
-      });
+      for await (const frame of toFrames(decoder.pcm)) {
+        // While paused, stop reading: backpressure then holds ffmpeg and yt-dlp too.
+        await this.paused?.promise;
+        if (abort.signal.aborted) break;
+        applyGain(frame, (this.volume / 100) ** 2); // squared, because loudness is perceived roughly logarithmically
+        await call.sink.captureFrame(frame);
+        this.positionMs += FRAME_MS;
+        this.maybePrefetch(track);
+      }
       if (!abort.signal.aborted) await decoder.finished;
     } catch (err) {
       if (!abort.signal.aborted) {
@@ -202,6 +191,18 @@ export class Player {
       decoder.stop();
       if (this.trackAbort === abort) this.trackAbort = undefined;
     }
+  }
+
+  /** Ends the current track right away, even if paused. */
+  private endTrack(): void {
+    this.call?.sink.clearQueue();
+    this.unpause();
+    this.trackAbort?.abort();
+  }
+
+  private unpause(): void {
+    this.paused?.resolve();
+    this.paused = undefined;
   }
 
   /** Uses the prefetched decoder if it is for this track; otherwise starts one. */
@@ -237,7 +238,7 @@ export class Player {
   }
 
   private updateIdleTimer(): void {
-    const busy = this.looping && !this.gate.paused;
+    const busy = this.looping && !this.paused;
     const shouldLeave = this.call !== undefined && (!busy || this.othersInCall === 0);
     if (!shouldLeave) {
       this.clearIdleTimer();

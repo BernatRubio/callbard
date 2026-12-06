@@ -142,7 +142,7 @@ export class MusicBot {
       }
       case "volume":
         if (command.level === undefined) return this.reply(room, `Volume: ${player.volume}`);
-        player.setVolume(command.level);
+        player.volume = command.level;
         return this.reply(room, `Volume set to ${command.level}.`);
       case "help":
         return this.reply(room, HELP_TEXT);
