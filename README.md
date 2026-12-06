@@ -110,7 +110,7 @@ docker compose logs -f
 pnpm start
 ```
 
-The container runs as user 1000 and keeps its state in `./data`. If the logs show a permission error there, run `sudo chown 1000:1000 data`. To update, run `docker compose pull && docker compose up -d`; the container also updates yt-dlp each time it starts (set `YTDLP_AUTO_UPDATE=false` to turn that off).
+The container keeps its state in `./data` and runs the bot as user 1000; on start it makes `./data` owned by that user, so no manual `chown` is needed. To update, run `docker compose pull && docker compose up -d`; the container also updates yt-dlp each time it starts (set `YTDLP_AUTO_UPDATE=false` to turn that off).
 
 Invite the bot to a room, start a call in Element, and send `!play never gonna give you up`.
 
