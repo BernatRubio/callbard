@@ -4,26 +4,36 @@ import type { Logger } from "../logger.js";
 import { HELP_TEXT, type Command } from "./commands.js";
 import { describeTrack, formatDuration, Queue, type Track } from "./queue.js";
 
-/** The bot's presence in a room's call, as the player sees it. */
+/** A call still leaving counts as "out": as far as the player is concerned, it has left. */
+export type CallState = "out" | "joining" | "in";
+
+/** The bot's presence in a room's call, joined and left as often as needed, one call at a time. */
 export interface CallConnection {
+  readonly state: CallState;
   /** The call members changed. */
   on(event: "members", listener: () => void): unknown;
-  /** The call broke and can't recover. */
-  on(event: "error", listener: (err: unknown) => void): unknown;
-  /** Joins the call. If that fails, it cleans up after itself. */
+  /** The call broke and can't recover. The connection has already started leaving it. */
+  on(event: "lost", listener: (err: unknown) => void): unknown;
+  /**
+   * Joins the call, once any earlier call has left; resolves at once if already in it. Overlapping joins
+   * share one. Rejects if joining fails, or if leave() cancels it.
+   */
   join(): Promise<void>;
-  /** Leaves the call and releases it. Never rejects. */
+  /** Leaves the call, cancelling a join under way. Resolves once every earlier call has left. Never rejects. */
   leave(): Promise<void>;
-  /** The number of call members other than the bot. */
+  /** The number of call members other than the bot; 0 when out of the call. */
   otherMemberCount(): number;
-  /** Resolves once the frame is buffered. Blocks while the buffer is full, which paces playback. */
+  /**
+   * Resolves once the frame is buffered. Blocks while the buffer is full, which paces playback.
+   * Drops the frame when not in the call.
+   */
   sendFrame(frame: Int16Array): Promise<void>;
   /** Drops audio that is buffered but not yet sent. */
   dropBufferedAudio(): void;
 }
 
 export interface PlayerDeps {
-  openCall(): CallConnection;
+  call: CallConnection;
   /** Turns a YouTube URL or search text into tracks. */
   resolveTracks(query: string): Promise<ResolvedTrack[]>;
   startDecoder(url: string): Decoder;
@@ -47,13 +57,7 @@ export class Player {
   /** 0–100. */
   private volume: number;
 
-  private call: CallConnection | undefined;
-  private joining: Promise<void> | undefined;
-  /**
-   * Settles once every call this player opened has left. A new call waits for it: matrix-js-sdk keeps one
-   * MatrixRTC session per room, so a call still leaving would end the new call's membership.
-   */
-  private leaving: Promise<void> = Promise.resolve();
+  private readonly call: CallConnection;
   /** Aborted by stop(), so that commands still starting give up; see unlessStopped(). */
   private stopController = new AbortController();
   /** Commands still starting: looking up songs or joining the call. */
@@ -68,6 +72,13 @@ export class Player {
 
   constructor(private readonly deps: PlayerDeps) {
     this.volume = deps.defaultVolume;
+    this.call = deps.call;
+    this.call.on("members", () => this.updateIdleTimer());
+    this.call.on("lost", (err) => {
+      this.deps.log.error({ err }, "call failed");
+      this.deps.announce("Lost the connection to the call.");
+      this.resetPlayback();
+    });
   }
 
   /** Carries out a command and returns the reply, if any. */
@@ -76,7 +87,7 @@ export class Player {
       case "play":
         return this.unlessStopped((stopped) => this.play(command.query, sender, stopped));
       case "join":
-        if (this.call) return "I'm already in the call.";
+        if (this.call.state === "in") return "I'm already in the call.";
         return this.unlessStopped(async () => {
           await this.join();
           return "Joined the call. Use !play to start the music.";
@@ -86,7 +97,7 @@ export class Player {
         return skipped ? `Skipped ${skipped.title}.` : "Nothing is playing.";
       }
       case "stop": {
-        const inCall = this.call !== undefined || this.joining !== undefined;
+        const inCall = this.call.state !== "out";
         const starting = this.starting > 0;
         await this.stop();
         if (inCall) return "Stopped and left the call.";
@@ -125,12 +136,8 @@ export class Player {
   async stop(): Promise<void> {
     this.stopController.abort();
     this.stopController = new AbortController();
-    const joining = this.joining;
-    this.joining = undefined;
-    // A join under way sees the abort and leaves its call once it has joined.
-    if (joining) this.addLeave(joining);
-    this.leaveCall();
-    await this.leaving;
+    this.resetPlayback();
+    await this.call.leave();
   }
 
   private get state(): "idle" | "playing" | "paused" {
@@ -175,51 +182,16 @@ export class Player {
 
   /** Joins the room's call if not already in it. */
   private async join(): Promise<void> {
-    if (this.call) return;
-    if (!this.joining) {
-      const joining = this.openAndJoin(this.stopController.signal).finally(() => {
-        if (this.joining === joining) this.joining = undefined;
-      });
-      this.joining = joining;
-    }
-    await this.joining;
-  }
-
-  private async openAndJoin(stopped: AbortSignal): Promise<void> {
-    await this.leaving;
-    if (stopped.aborted) return;
-    const call = this.deps.openCall();
-    call.on("members", () => {
-      if (this.call === call) this.updateIdleTimer();
-    });
-    call.on("error", (err) => {
-      if (this.call !== call) return;
-      this.deps.log.error({ err }, "call failed");
-      this.deps.announce("Lost the connection to the call.");
-      this.leaveCall();
-    });
-    await call.join();
-    if (stopped.aborted) {
-      await call.leave();
-      return;
-    }
-    this.call = call;
+    await this.call.join();
     this.updateIdleTimer();
   }
 
-  /** Clears the queue and leaves the call, if in one. `leaving` settles once it has left. */
-  private leaveCall(): void {
+  /** Clears the queue and ends the current track. */
+  private resetPlayback(): void {
     this.queue.reset();
     this.endTrack();
     this.dropPrefetch();
     this.clearIdleTimer();
-    const call = this.call;
-    this.call = undefined;
-    if (call) this.addLeave(call.leave());
-  }
-
-  private addLeave(left: Promise<unknown>): void {
-    this.leaving = Promise.allSettled([this.leaving, left]).then(() => undefined);
   }
 
   private skip(): Track | undefined {
@@ -255,10 +227,10 @@ export class Player {
     this.looping = true;
     this.updateIdleTimer();
     try {
-      while (this.call) {
+      while (this.call.state === "in") {
         const track = this.queue.next();
         if (!track) break;
-        await this.playTrack(track, this.call);
+        await this.playTrack(track);
       }
     } finally {
       this.looping = false;
@@ -267,7 +239,7 @@ export class Player {
     }
   }
 
-  private async playTrack(track: Track, call: CallConnection): Promise<void> {
+  private async playTrack(track: Track): Promise<void> {
     const abort = new AbortController();
     this.trackAbort = abort;
     this.positionMs = 0;
@@ -280,7 +252,7 @@ export class Player {
         await this.paused?.promise;
         if (abort.signal.aborted) break;
         applyGain(frame, (this.volume / 100) ** 2); // squared, because loudness is perceived roughly logarithmically
-        await call.sendFrame(frame);
+        await this.call.sendFrame(frame);
         this.positionMs += FRAME_MS;
         this.maybePrefetch(track);
       }
@@ -298,7 +270,7 @@ export class Player {
 
   /** Ends the current track right away, even if paused. */
   private endTrack(): void {
-    this.call?.dropBufferedAudio();
+    this.call.dropBufferedAudio();
     this.unpause();
     this.trackAbort?.abort();
   }
@@ -342,15 +314,16 @@ export class Player {
 
   private updateIdleTimer(): void {
     const busy = this.looping && !this.paused;
-    const shouldLeave = this.call !== undefined && (!busy || this.call.otherMemberCount() === 0);
+    const shouldLeave = this.call.state === "in" && (!busy || this.call.otherMemberCount() === 0);
     if (!shouldLeave) {
       this.clearIdleTimer();
     } else if (!this.idleTimer) {
       this.idleTimer = setTimeout(() => {
         this.idleTimer = undefined;
-        const reason = this.call?.otherMemberCount() === 0 ? "nobody else is in the call" : "nothing is playing";
+        const reason = this.call.otherMemberCount() === 0 ? "nobody else is in the call" : "nothing is playing";
         this.deps.announce(`Leaving the call because ${reason}.`);
-        this.leaveCall();
+        this.resetPlayback();
+        void this.call.leave();
       }, this.deps.idleTimeoutMs);
       this.idleTimer.unref();
     }

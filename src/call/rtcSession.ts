@@ -2,18 +2,19 @@ import { EventEmitter } from "node:events";
 import type { MatrixClient, Room } from "matrix-js-sdk";
 import { MatrixRTCSessionEvent, type MatrixRTCSession } from "matrix-js-sdk/lib/matrixrtc/index.js";
 import type { Logger } from "../logger.js";
-import type { CallConnection } from "../player/player.js";
 import { fetchSfuGrant, LivekitPublisher } from "./livekit.js";
+import type { SingleUseCall } from "./roomCall.js";
 import { discoverLivekitServiceUrl } from "./transport.js";
 
 /** Our membership expires after this long unless refreshed: the bot doesn't use delayed events (ADR-0002). */
 const MEMBERSHIP_EXPIRY_MS = 15 * 60_000;
 
 /**
- * The bot's presence in one room's call: MatrixRTC membership (state event + media keys over
- * to-device) and the encrypted LiveKit connection publishing the music.
+ * One stay in a room's call: MatrixRTC membership (state event + media keys over to-device) and the
+ * encrypted LiveKit connection publishing the music. Joined at most once, then left; `RoomCall` opens a
+ * new one for each join.
  */
-export class CallSession extends EventEmitter<{ members: []; error: [unknown] }> implements CallConnection {
+export class CallSession extends EventEmitter<{ members: []; error: [unknown] }> implements SingleUseCall {
   private readonly session: MatrixRTCSession;
   private readonly publisher: LivekitPublisher;
 
