@@ -2,7 +2,6 @@ import { startDecoder } from "./audio/pipeline.js";
 import { resolveTracks } from "./audio/youtube.js";
 import { MusicBot } from "./bot.js";
 import { clearStaleCallMemberships } from "./call/cleanup.js";
-import { RoomCall } from "./call/roomCall.js";
 import { openCallSession } from "./call/rtcSession.js";
 import { loadConfig } from "./config.js";
 import { createLogger } from "./logger.js";
@@ -27,7 +26,7 @@ const bot = new MusicBot(
   (room, announce) => {
     const roomLog = log.child({ roomId: room.roomId });
     return new Player({
-      call: new RoomCall(() => openCallSession(matrix.client, room, roomLog)),
+      openCall: () => openCallSession(matrix.client, room, roomLog),
       resolveTracks: (query) => resolveTracks(query, cfg.ytdlpPath),
       startDecoder: (url) => startDecoder(url, cfg.ytdlpPath, cfg.ffmpegPath),
       announce,

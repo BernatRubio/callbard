@@ -4,7 +4,6 @@ import { pino } from "pino";
 import { CHANNELS, SAMPLES_PER_CHANNEL, type Decoder } from "../audio/pipeline.js";
 import type { ResolvedTrack } from "../audio/youtube.js";
 import { fakeCalls } from "../call/fakeCall.testing.js";
-import { RoomCall } from "../call/roomCall.js";
 import { HELP_TEXT, parseCommand } from "./commands.js";
 import { Player } from "./player.js";
 
@@ -53,7 +52,7 @@ function setup({ holdJoins = false, holdLeaves = false } = {}) {
   const announcements: string[] = [];
   const held = new Map<string, Promise<void>>();
   const player = new Player({
-    call: new RoomCall(open),
+    openCall: open,
     resolveTracks: async (query) => {
       await held.get(query);
       return lookUp(query);

@@ -1,39 +1,13 @@
 import { applyGain, FRAME_MS, type Decoder } from "../audio/pipeline.js";
 import type { ResolvedTrack } from "../audio/youtube.js";
+import { RoomCall, type SingleUseCall } from "../call/roomCall.js";
 import type { Logger } from "../logger.js";
 import { HELP_TEXT, type Command } from "./commands.js";
 import { describeTrack, formatDuration, Queue, type Track } from "./queue.js";
 
-/** A call still leaving counts as "out": as far as the player is concerned, it has left. */
-export type CallState = "out" | "joining" | "in";
-
-/** The bot's presence in a room's call, joined and left as often as needed, one call at a time. */
-export interface CallConnection {
-  readonly state: CallState;
-  /** The call members changed. */
-  on(event: "members", listener: () => void): unknown;
-  /** The call broke and can't recover. The connection has already started leaving it. */
-  on(event: "lost", listener: (err: unknown) => void): unknown;
-  /**
-   * Joins the call, once any earlier call has left; resolves at once if already in it. Overlapping joins
-   * share one. Rejects if joining fails, or if leave() cancels it.
-   */
-  join(): Promise<void>;
-  /** Leaves the call, cancelling a join under way. Resolves once every earlier call has left. Never rejects. */
-  leave(): Promise<void>;
-  /** The number of call members other than the bot; 0 when out of the call. */
-  otherMemberCount(): number;
-  /**
-   * Resolves once the frame is buffered. Blocks while the buffer is full, which paces playback.
-   * Drops the frame when not in the call.
-   */
-  sendFrame(frame: Int16Array): Promise<void>;
-  /** Drops audio that is buffered but not yet sent. */
-  dropBufferedAudio(): void;
-}
-
 export interface PlayerDeps {
-  call: CallConnection;
+  /** Opens the room's call for one join; the player opens a new one each time it joins. */
+  openCall(): SingleUseCall;
   /** Turns a YouTube URL or search text into tracks. */
   resolveTracks(query: string): Promise<ResolvedTrack[]>;
   startDecoder(url: string): Decoder;
@@ -57,7 +31,7 @@ export class Player {
   /** 0–100. */
   private volume: number;
 
-  private readonly call: CallConnection;
+  private readonly call: RoomCall;
   /** Aborted by stop(), so that commands still starting give up; see unlessStopped(). */
   private stopController = new AbortController();
   /** Commands still starting: looking up songs or joining the call. */
@@ -72,7 +46,7 @@ export class Player {
 
   constructor(private readonly deps: PlayerDeps) {
     this.volume = deps.defaultVolume;
-    this.call = deps.call;
+    this.call = new RoomCall(() => deps.openCall());
     this.call.on("members", () => this.updateIdleTimer());
     this.call.on("lost", (err) => {
       this.deps.log.error({ err }, "call failed");
