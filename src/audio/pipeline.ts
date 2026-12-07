@@ -1,5 +1,4 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import type { Readable } from "node:stream";
 import { buildStreamArgs, lastErrorLine } from "./youtube.js";
 
 export const SAMPLE_RATE = 48_000;
@@ -15,7 +14,7 @@ export const FRAME_BYTES = SAMPLES_PER_CHANNEL * CHANNELS * BYTES_PER_SAMPLE;
  * Cuts a raw s16le byte stream into 10 ms frames, padding the last partial frame with silence.
  * Int16Array is host-endian, which is little-endian on arm64 and x86, matching s16le.
  */
-export async function* toFrames(pcm: AsyncIterable<Buffer>): AsyncGenerator<Int16Array> {
+async function* toFrames(pcm: AsyncIterable<Buffer>): AsyncGenerator<Int16Array> {
   let rest: Buffer = Buffer.alloc(0);
   for await (const chunk of pcm) {
     const buf = rest.length > 0 ? Buffer.concat([rest, chunk]) : chunk;
@@ -56,10 +55,12 @@ export const FFMPEG_ARGS = [
 ];
 
 export interface Decoder {
-  /** Raw 48 kHz stereo s16le PCM. */
-  pcm: Readable;
-  /** Resolves when both processes exit cleanly; rejects with a readable message otherwise. */
-  finished: Promise<void>;
+  /**
+   * The track's 10 ms frames of 48 kHz stereo audio, each with its own ArrayBuffer. Read it once. If yt-dlp
+   * or ffmpeg failed, reading throws a readable error after the last frame. After stop(), it just ends.
+   */
+  frames: AsyncIterable<Int16Array>;
+  /** Kills yt-dlp and ffmpeg. */
   stop(): void;
 }
 
@@ -84,10 +85,21 @@ export function startDecoder(url: string, ytdlpPath: string, ffmpegPath: string)
     if (y.code !== 0) throw new Error(`yt-dlp failed: ${lastErrorLine(ytdlpErr()) || `exit code ${y.code}`}`);
     if (f.code !== 0) throw new Error(`ffmpeg failed: ${lastErrorLine(ffmpegErr()) || `exit code ${f.code}`}`);
   });
+  // Reading the frames reports the failure; a decoder nobody reads, such as a dropped prefetch, keeps it.
+  finished.catch(() => {});
+
+  async function* frames(): AsyncGenerator<Int16Array> {
+    try {
+      yield* toFrames(ffmpeg.stdout);
+    } catch (err) {
+      await finished; // a failed process explains a broken stream better than the stream does
+      if (!stopped) throw err;
+    }
+    await finished;
+  }
 
   return {
-    pcm: ffmpeg.stdout,
-    finished,
+    frames: frames(),
     stop() {
       if (stopped) return;
       stopped = true;

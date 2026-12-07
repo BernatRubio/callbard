@@ -2,7 +2,7 @@ import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pino } from "pino";
-import { FRAME_BYTES, type Decoder } from "../audio/pipeline.js";
+import { CHANNELS, SAMPLES_PER_CHANNEL, type Decoder } from "../audio/pipeline.js";
 import type { ResolvedTrack } from "../audio/youtube.js";
 import { HELP_TEXT, parseCommand } from "./commands.js";
 import { Player, type CallConnection } from "./player.js";
@@ -52,26 +52,30 @@ class FakeCall extends EventEmitter<{ members: []; error: [unknown] }> implement
   dropBufferedAudio() {}
 }
 
-/** A decoder whose PCM the test pushes by hand. */
+/** A decoder whose frames the test pushes by hand. */
 class FakeDecoder implements Decoder {
-  pcm = new PassThrough();
   stopped = false;
-  private settle!: { resolve: () => void; reject: (e: Error) => void };
-  finished = new Promise<void>((resolve, reject) => (this.settle = { resolve, reject }));
+  private readonly out = new PassThrough({ objectMode: true });
+  private failure: Error | undefined;
+  readonly frames = this.read();
+  private async *read(): AsyncGenerator<Int16Array> {
+    for await (const frame of this.out) yield frame as Int16Array;
+    if (this.failure && !this.stopped) throw this.failure;
+  }
   stop() {
     this.stopped = true;
-    this.pcm.end();
+    this.out.end();
   }
-  frames(n: number) {
-    this.pcm.write(Buffer.alloc(FRAME_BYTES * n, 1));
+  /** Sends n frames whose samples all have the value `sample`. */
+  push(n: number, sample = 1) {
+    for (let i = 0; i < n; i++) this.out.write(new Int16Array(SAMPLES_PER_CHANNEL * CHANNELS).fill(sample));
   }
   end() {
-    this.pcm.end();
-    this.settle.resolve();
+    this.out.end();
   }
   fail(message: string) {
-    this.pcm.end();
-    this.settle.reject(new Error(message));
+    this.failure = new Error(message);
+    this.out.end();
   }
 }
 
@@ -138,7 +142,7 @@ describe("Player", () => {
     expect(calls[0]!.joined).toBe(true);
     expect(announcements).toEqual(["Now playing: a"]);
 
-    decoders[0]!.frames(3);
+    decoders[0]!.push(3);
     decoders[0]!.end();
     await tick();
     await tick();
@@ -201,7 +205,7 @@ describe("Player", () => {
     await send("!play a");
     await tick();
     expect(await send("!pause")).toBe("Paused.");
-    decoders[0]!.frames(2);
+    decoders[0]!.push(2);
     await tick();
     expect(calls[0]!.frames).toHaveLength(0);
     expect(await send("!resume")).toBe("Resumed.");
@@ -217,13 +221,13 @@ describe("Player", () => {
     await send("!play a b");
     await tick();
     await send("!pause");
-    decoders[0]!.frames(1);
+    decoders[0]!.push(1);
     await tick();
     expect(await send("!skip")).toBe("Skipped a.");
     await tick();
     expect(decoders[0]!.stopped).toBe(true);
     expect(await send("!np")).toBe("Now playing: b [0:00]\nRequested by @u:hs"); // not paused
-    decoders[1]!.frames(1);
+    decoders[1]!.push(1);
     await tick();
     expect(calls[0]!.frames).toHaveLength(1); // only b's frame; a's was dropped
   });
@@ -235,7 +239,7 @@ describe("Player", () => {
     await tick();
     expect(await send("!volume 50")).toBe("Volume set to 50."); // gain 0.25
     expect(await send("!volume")).toBe("Volume: 50");
-    decoders[0]!.pcm.write(Buffer.alloc(FRAME_BYTES, 0).fill(Buffer.from([0x00, 0x10]))); // 4096
+    decoders[0]!.push(1, 4096);
     await tick();
     expect(calls[0]!.frames[0]![0]).toBe(1024);
   });
@@ -431,10 +435,10 @@ describe("Player", () => {
     // 21 s track: prefetch starts once 1 s (100 frames) has played.
     await send("!play a:21 b");
     await tick();
-    decoders[0]!.frames(99);
+    decoders[0]!.push(99);
     await tick();
     expect(decoders).toHaveLength(1);
-    decoders[0]!.frames(1);
+    decoders[0]!.push(1);
     await tick();
     expect(decoders).toHaveLength(2); // b is warming up
 
@@ -450,7 +454,7 @@ describe("Player", () => {
     const { send, decoders } = setup();
     await send("!play a:1 b c");
     await tick();
-    decoders[0]!.frames(1);
+    decoders[0]!.push(1);
     await tick();
     expect(decoders).toHaveLength(2); // prefetching b
     expect(await send("!remove 1")).toBe("Removed b.");
@@ -466,7 +470,7 @@ describe("Player", () => {
     const { player, send, decoders } = setup();
     await send("!play a:1 b");
     await tick();
-    decoders[0]!.frames(1);
+    decoders[0]!.push(1);
     await tick();
     await player.stop();
     expect(decoders[1]!.stopped).toBe(true);
@@ -477,7 +481,7 @@ describe("Player", () => {
     expect(await send("!np")).toBe("Nothing is playing.");
     await send("!play a:200", "@x:hs");
     await tick();
-    decoders[0]!.frames(150); // 1.5 s
+    decoders[0]!.push(150); // 1.5 s
     await tick();
     expect(await send("!np")).toBe("Now playing: a [0:01 / 3:20]\nRequested by @x:hs");
     await send("!pause");

@@ -1,4 +1,4 @@
-import { applyGain, FRAME_MS, toFrames, type Decoder } from "../audio/pipeline.js";
+import { applyGain, FRAME_MS, type Decoder } from "../audio/pipeline.js";
 import type { ResolvedTrack } from "../audio/youtube.js";
 import type { Logger } from "../logger.js";
 import { HELP_TEXT, type Command } from "./commands.js";
@@ -275,7 +275,7 @@ export class Player {
     const decoder = this.takeDecoder(track);
     abort.signal.addEventListener("abort", () => decoder.stop(), { once: true });
     try {
-      for await (const frame of toFrames(decoder.pcm)) {
+      for await (const frame of decoder.frames) {
         // While paused, stop reading: backpressure then holds ffmpeg and yt-dlp too.
         await this.paused?.promise;
         if (abort.signal.aborted) break;
@@ -284,7 +284,6 @@ export class Player {
         this.positionMs += FRAME_MS;
         this.maybePrefetch(track);
       }
-      if (!abort.signal.aborted) await decoder.finished;
     } catch (err) {
       if (!abort.signal.aborted) {
         this.deps.log.warn({ err, url: track.url }, "track failed");
@@ -314,7 +313,7 @@ export class Player {
     this.prefetched = undefined;
     if (prefetched?.track === track) return prefetched.decoder;
     prefetched?.decoder.stop();
-    return this.startDecoder(track);
+    return this.deps.startDecoder(track.url);
   }
 
   /**
@@ -325,19 +324,12 @@ export class Player {
     if (this.prefetched || !current.durationSec) return;
     if (this.positionMs < current.durationSec * 1000 - PREFETCH_LEAD_MS) return;
     const next = this.queue.upcoming[0];
-    if (next) this.prefetched = { track: next, decoder: this.startDecoder(next) };
+    if (next) this.prefetched = { track: next, decoder: this.deps.startDecoder(next.url) };
   }
 
   private dropPrefetch(): void {
     this.prefetched?.decoder.stop();
     this.prefetched = undefined;
-  }
-
-  private startDecoder(track: Track): Decoder {
-    const decoder = this.deps.startDecoder(track.url);
-    // Errors are reported when the track plays; don't let an unused decoder's failure go unhandled.
-    decoder.finished.catch(() => {});
-    return decoder;
   }
 
   private updateIdleTimer(): void {
