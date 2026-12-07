@@ -30,6 +30,7 @@ To run the bot you need a Matrix account for it; follow the README's **Setup**. 
   - `src/player/`: commands and playback (parsing, replies, queue, pause, volume, idle timeout, prefetch). It's pure: the call, track lookup and decoder are injected, so tests use fakes and drive the player through commands. Put new commands and playback behaviour here, test-first.
   - `src/call/`: MatrixRTC membership, media keys and the encrypted LiveKit publisher.
   - `src/matrix/`: login, encryption and invites. `src/bot.ts` turns room messages into commands for each room's player and sends its replies and announcements.
+  - `src/index.ts`: starts the bot and builds each room's player with its call, track lookup and decoder.
   - `src/audio/`: `yt-dlp | ffmpeg` to 48 kHz stereo PCM in 10 ms frames.
 - **Keep it general:** callbard should work on any homeserver with an Element Call backend. Don't tie defaults or docs to one setup.
 

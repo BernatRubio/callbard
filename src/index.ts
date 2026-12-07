@@ -1,9 +1,13 @@
+import { startDecoder } from "./audio/pipeline.js";
+import { resolveTracks } from "./audio/youtube.js";
 import { MusicBot } from "./bot.js";
 import { clearStaleCallMemberships } from "./call/cleanup.js";
+import { CallSession } from "./call/rtcSession.js";
 import { loadConfig } from "./config.js";
 import { createLogger } from "./logger.js";
 import { startBotClient } from "./matrix/client.js";
 import { handleInvites } from "./matrix/invites.js";
+import { Player } from "./player/player.js";
 
 const cfg = loadConfig();
 const log = createLogger(cfg.logLevel);
@@ -17,7 +21,22 @@ const matrix = await startBotClient(cfg, log).catch((err: unknown) => {
 handleInvites(matrix.client, cfg.allowedInviters, log);
 await clearStaleCallMemberships(matrix.client, log);
 
-const bot = new MusicBot(matrix.client, cfg, log);
+const bot = new MusicBot(
+  matrix.client,
+  (room, announce) => {
+    const roomLog = log.child({ roomId: room.roomId });
+    return new Player({
+      openCall: () => new CallSession(matrix.client, room, roomLog),
+      resolveTracks: (query) => resolveTracks(query, cfg.ytdlpPath),
+      startDecoder: (url) => startDecoder(url, cfg.ytdlpPath, cfg.ffmpegPath),
+      announce,
+      idleTimeoutMs: cfg.idleTimeoutMs,
+      defaultVolume: cfg.defaultVolume,
+      log: roomLog,
+    });
+  },
+  log,
+);
 bot.start();
 log.info("callbard ready");
 
