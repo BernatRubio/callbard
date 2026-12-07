@@ -11,6 +11,7 @@ import {
 } from "@livekit/rtc-node";
 import { CHANNELS, SAMPLE_RATE, SAMPLES_PER_CHANNEL } from "../audio/pipeline.js";
 import type { Logger } from "../logger.js";
+import type { Publisher, PublishTarget } from "./rtcSession.js";
 
 /**
  * Must match Element Call's MatrixKeyProvider so both sides derive the same frame keys
@@ -60,7 +61,7 @@ export async function fetchSfuGrant(
 }
 
 /** One encrypted LiveKit connection that publishes a single audio track. */
-export class LivekitPublisher {
+export class LivekitPublisher implements Publisher {
   private readonly room = new Room();
   private readonly source = new AudioSource(SAMPLE_RATE, CHANNELS, SOURCE_QUEUE_MS);
   private keyProvider: KeyProvider | undefined;
@@ -68,7 +69,8 @@ export class LivekitPublisher {
 
   constructor(private readonly log: Logger) {}
 
-  async connect(grant: SfuGrant): Promise<void> {
+  async connect({ serviceUrl, roomId, deviceId, openIdToken }: PublishTarget): Promise<void> {
+    const grant = await fetchSfuGrant(serviceUrl, roomId, deviceId, openIdToken);
     await this.room.connect(grant.url, grant.jwt, {
       autoSubscribe: false,
       dynacast: false,
