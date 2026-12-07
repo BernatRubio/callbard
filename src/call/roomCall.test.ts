@@ -1,62 +1,10 @@
-import { EventEmitter } from "node:events";
 import { describe, expect, it } from "vitest";
-import { JoinCancelledError, RoomCall, type SingleUseCall } from "./roomCall.js";
-
-/** A call that joins and leaves when the test says so, if told to hold them. */
-class FakeCall extends EventEmitter<{ members: []; error: [unknown] }> implements SingleUseCall {
-  others = 1;
-  frames: Int16Array[] = [];
-  dropped = 0;
-  private readonly joinGate = Promise.withResolvers<void>();
-  private readonly leaveGate = Promise.withResolvers<void>();
-
-  constructor(
-    private readonly id: number,
-    /** Every call's joins and leaves, in order. */
-    private readonly events: string[],
-    hold: { joins: boolean; leaves: boolean },
-  ) {
-    super();
-    if (!hold.joins) this.joinGate.resolve();
-    if (!hold.leaves) this.leaveGate.resolve();
-  }
-  async join() {
-    this.events.push(`join ${this.id}`);
-    await this.joinGate.promise;
-  }
-  finishJoin() {
-    this.joinGate.resolve();
-  }
-  failJoin(message: string) {
-    this.joinGate.reject(new Error(message));
-  }
-  async leave() {
-    this.events.push(`leave ${this.id}`);
-    await this.leaveGate.promise;
-    this.events.push(`left ${this.id}`);
-  }
-  finishLeave() {
-    this.leaveGate.resolve();
-  }
-  otherMemberCount() {
-    return this.others;
-  }
-  async sendFrame(frame: Int16Array) {
-    this.frames.push(frame);
-  }
-  dropBufferedAudio() {
-    this.dropped++;
-  }
-}
+import { fakeCalls } from "./fakeCall.testing.js";
+import { JoinCancelledError, RoomCall } from "./roomCall.js";
 
 function setup({ holdJoins = false, holdLeaves = false } = {}) {
-  const calls: FakeCall[] = [];
-  const events: string[] = [];
-  const roomCall = new RoomCall(() => {
-    const call = new FakeCall(calls.length, events, { joins: holdJoins, leaves: holdLeaves });
-    calls.push(call);
-    return call;
-  });
+  const { open, calls, events } = fakeCalls({ holdJoins, holdLeaves });
+  const roomCall = new RoomCall(open);
   const lost: unknown[] = [];
   let memberChanges = 0;
   roomCall.on("lost", (err) => lost.push(err));
@@ -209,8 +157,7 @@ describe("RoomCall", () => {
     const { roomCall, calls, memberChanges } = setup();
     expect(roomCall.otherMemberCount()).toBe(0);
     await roomCall.join();
-    calls[0]!.others = 3;
-    calls[0]!.emit("members");
+    calls[0]!.setOthers(3);
     expect(memberChanges()).toBe(1);
     expect(roomCall.otherMemberCount()).toBe(3);
     await roomCall.leave();
