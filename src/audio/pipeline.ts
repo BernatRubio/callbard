@@ -30,8 +30,9 @@ export async function* toFrames(pcm: AsyncIterable<Buffer>): AsyncGenerator<Int1
 }
 
 /**
- * Copies up to one frame of bytes into a new zero-filled frame with its own ArrayBuffer. A view into a
- * larger buffer won't do: rtc-node's AudioFrame hands `data.buffer` to native code and ignores byteOffset.
+ * Copies up to one frame of bytes into a new zero-filled frame, which pads a last partial frame with
+ * silence. The copy also lets the chunk the bytes came from be freed, and lets the player change the
+ * frame's volume in place.
  */
 function toFrame(bytes: Buffer): Int16Array {
   const frame = new Int16Array(SAMPLES_PER_CHANNEL * CHANNELS);
@@ -59,8 +60,8 @@ export const FFMPEG_ARGS = [
 /** One track being decoded. Its processes start at once, so a decoder can warm up before its track plays. */
 export interface Decoder {
   /**
-   * The track as 10 ms frames of 48 kHz stereo audio, each with its own ArrayBuffer. Ends once yt-dlp and
-   * ffmpeg exit, or throws a readable message saying why they failed. Ends quietly after stop(). Read it once.
+   * The track as 10 ms frames of 48 kHz stereo audio. Ends once yt-dlp and ffmpeg exit, or throws a
+   * readable message saying why they failed. Ends quietly after stop(). Read it once.
    */
   frames: AsyncIterable<Int16Array>;
   /** Kills both processes. Safe to call more than once. */

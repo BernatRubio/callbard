@@ -34,8 +34,8 @@ After touching the `Dockerfile`, `docker/` or anything the image copies in, and 
 - **`@livekit/rtc-node` is pinned and patched** (ADR-0004).
   - `KeyProvider.setKey(identity, index, key)` takes key bytes only because of `patches/@livekit__rtc-node@1.2.3.patch`.
   - The provider is reached through the private `room.e2eeManager.keyProvider`.
+  - rtc-node ignores a frame's `byteOffset`, so `toAudioFrame` in `livekit.ts` copies a frame that doesn't own its whole `ArrayBuffer`. Send audio through `LivekitPublisher.sendFrame`, not `AudioFrame` directly.
   - The key-provider options in `ELEMENT_CALL_KEY_PROVIDER_OPTIONS` must keep matching Element Call's, or listeners hear nothing.
-- **Give every audio frame its own `ArrayBuffer`** (byteOffset 0). rtc-node misreads views into a larger buffer.
 - **TypeScript is held at ~6.0** because typescript-eslint doesn't support 7 yet.
 - **The bot is a new device on every start** (ADR-0003). `data/state.json` (an access token) and `data/recovery-key.txt` are secrets: keep them out of logs, commits and replies.
 - **yt-dlp needs `--js-runtimes node`** for YouTube. When resolving or streaming breaks, update yt-dlp before changing code.
