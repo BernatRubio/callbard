@@ -167,6 +167,7 @@ sudo systemctl restart callbard
   - In Node the crypto store lives only in memory, so the bot logs in as a **new device on every start**.
   - It logs the previous device out using the access token saved in `data/state.json`.
   - It cross-signs the new device with keys loaded from secret storage using the recovery key, so Element treats it as verified.
+  - It loads the key backup's key from secret storage too. Until senders' clients notice the restart, they encrypt for the previous device, and the bot fetches those room keys from the account's key backup. If the account has no key backup, the bot creates one.
 - **Call:** the bot joins with matrix-js-sdk's `MatrixRTCSession` in Element Call's compatibility mode. It announces itself with an `org.matrix.msc3401.call.member` state event, and media keys are exchanged as encrypted to-device messages.
 - **LiveKit:**
   - It gets a LiveKit token from the homeserver's token service (`/sfu/get`).
@@ -179,7 +180,7 @@ sudo systemctl restart callbard
 
 ## Troubleshooting
 
-- **The bot doesn't reply in an encrypted room.** Restarting creates a new device. Senders' clients pick it up within a few seconds; send the command again.
+- **The bot doesn't reply in an encrypted room, and its log says `could not decrypt a message`.** Each start creates a new device, and senders' clients keep encrypting for the old one until they notice. The bot reads those messages with keys from the account's key backup. If its log says `can't use the key backup`, it can't: send the command again, since clients pick up the new device within a few seconds.
 - **"already has encryption set up … no recovery key"**: set `MATRIX_RECOVERY_KEY`. If the key is lost, reset encryption for the bot account in Element (Settings → Encryption) and use the new key.
 - **Can't join the call (state event forbidden).** In older rooms, sending `org.matrix.msc3401.call.member` can need moderator power. Lower that event's required power level, or create the room with a recent Element.
 - **YouTube errors** ("Sign in to confirm…", missing formats): update yt-dlp. With Docker, `docker compose restart` (it updates on start); with systemd, `sudo /usr/local/bin/yt-dlp -U`. YouTube changes often, and old yt-dlp versions break.
