@@ -14,7 +14,10 @@ export function pickLivekitServiceUrl(transports: unknown): string | undefined {
  * Finds the homeserver's LiveKit token service: first through MSC4143's `rtc/transports` endpoint,
  * then through the `org.matrix.msc4143.rtc_foci` key in .well-known.
  */
-export async function discoverLivekitServiceUrl(client: MatrixClient, log: Logger): Promise<string> {
+export async function discoverLivekitServiceUrl(
+  client: Pick<MatrixClient, "getRTCTransports" | "getDomain">,
+  log: Logger,
+): Promise<string> {
   try {
     const url = pickLivekitServiceUrl(await client.getRTCTransports());
     if (url) return url;

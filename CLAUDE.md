@@ -10,7 +10,7 @@ callbard is an open-source Matrix bot that joins a room's call (Element Call / M
 ## Layout
 
 - `src/player/`: commands and playback: parsing, replies, queue, pause, volume, idle timeout, prefetch. `Player.run(command, sender)` carries out a command and returns its reply. It's pure; the call, track lookup and decoder are injected (`CallConnection`, `resolveTracks`, `Decoder`), so player tests use fakes and drive it through commands. Put new commands and playback behaviour here, test-first.
-- `src/call/`: `RoomCall` (`roomCall.ts`) is the player's `CallConnection`. It joins and leaves the room's call one call at a time, because a call still leaving would end the next call's membership. Each join opens a `CallSession` (`rtcSession.ts`): MatrixRTC membership and media keys, plus the encrypted LiveKit publisher (`livekit.ts`).
+- `src/call/`: `RoomCall` (`roomCall.ts`) is the player's `CallConnection`. It joins and leaves the room's call one call at a time, because a call still leaving would end the next call's membership. Each join opens a `CallSession` (`rtcSession.ts`): MatrixRTC membership and media keys, plus the encrypted LiveKit publisher (`livekit.ts`). It takes the room's MatrixRTC session and a `Publisher` as dependencies, so its tests use fakes; `openCallSession` wires in the real ones.
 - `src/matrix/`: login, encryption, invites. `src/bot.ts` turns room messages into commands for each room's `Player` and sends its replies and announcements.
 - `src/index.ts`: starts the bot and builds each room's `Player`, wiring in its `RoomCall`, track lookup and decoder. `MusicBot` gets them through a `PlayerFactory`, so bot tests use a fake player.
 - `src/audio/`: `yt-dlp | ffmpeg` to 48 kHz stereo s16le, cut into 10 ms frames.

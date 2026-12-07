@@ -1,13 +1,60 @@
 import { EventEmitter } from "node:events";
-import type { MatrixClient, Room } from "matrix-js-sdk";
-import { MatrixRTCSessionEvent, type MatrixRTCSession } from "matrix-js-sdk/lib/matrixrtc/index.js";
+import type { IOpenIDToken, MatrixClient, Room, TypedEventEmitter } from "matrix-js-sdk";
+import {
+  MatrixRTCSessionEvent,
+  type MatrixRTCSession,
+  type MatrixRTCSessionEventHandlerMap,
+} from "matrix-js-sdk/lib/matrixrtc/index.js";
 import type { Logger } from "../logger.js";
-import { fetchSfuGrant, LivekitPublisher } from "./livekit.js";
+import { LivekitPublisher } from "./livekit.js";
 import type { SingleUseCall } from "./roomCall.js";
 import { discoverLivekitServiceUrl } from "./transport.js";
 
 /** Our membership expires after this long unless refreshed: the bot doesn't use delayed events (ADR-0002). */
 const MEMBERSHIP_EXPIRY_MS = 15 * 60_000;
+
+/** Where a publisher connects: the homeserver's LiveKit token service, and who asks it for a LiveKit token. */
+export interface PublishTarget {
+  serviceUrl: string;
+  roomId: string;
+  deviceId: string;
+  openIdToken: IOpenIDToken;
+}
+
+/** One encrypted LiveKit connection that publishes the bot's audio, as `LivekitPublisher` provides it. */
+export interface Publisher {
+  /** Gets a LiveKit token from the token service and connects with end-to-end encryption. */
+  connect(target: PublishTarget): Promise<void>;
+  /** Sets a call member's media key. Only valid once connected. */
+  setKey(identity: string, index: number, key: Uint8Array): void;
+  publish(): Promise<void>;
+  /** Resolves once the frame is buffered. Blocks while the buffer is full. */
+  sendFrame(frame: Int16Array): Promise<void>;
+  dropBufferedAudio(): void;
+  /** Disconnects and releases the audio. */
+  close(): Promise<void>;
+}
+
+export interface CallSessionDeps {
+  client: Pick<MatrixClient, "getSafeUserId" | "getDeviceId" | "getOpenIdToken" | "getRTCTransports" | "getDomain">;
+  room: Pick<Room, "roomId" | "loadMembersIfNeeded">;
+  /** The room's MatrixRTC session. matrix-js-sdk keeps one per room, shared by every CallSession. */
+  session: Pick<MatrixRTCSession, "memberships" | "ensureRecalculateSessionMembers" | "join" | "leave" | "reemitEncryptionKeys"> &
+    Pick<TypedEventEmitter<MatrixRTCSessionEvent, MatrixRTCSessionEventHandlerMap>, "on" | "off">;
+  publisher: Publisher;
+  log: Logger;
+}
+
+/** Opens a CallSession on the room's MatrixRTC session, publishing through LiveKit. */
+export function openCallSession(client: MatrixClient, room: Room, log: Logger): CallSession {
+  return new CallSession({
+    client,
+    room,
+    session: client.matrixRTC.getRoomSession(room),
+    publisher: new LivekitPublisher(log),
+    log,
+  });
+}
 
 /**
  * One stay in a room's call: MatrixRTC membership (state event + media keys over to-device) and the
@@ -15,53 +62,45 @@ const MEMBERSHIP_EXPIRY_MS = 15 * 60_000;
  * new one for each join.
  */
 export class CallSession extends EventEmitter<{ members: []; error: [unknown] }> implements SingleUseCall {
-  private readonly session: MatrixRTCSession;
-  private readonly publisher: LivekitPublisher;
-
-  constructor(
-    private readonly client: MatrixClient,
-    private readonly room: Room,
-    private readonly log: Logger,
-  ) {
+  constructor(private readonly deps: CallSessionDeps) {
     super();
-    this.session = client.matrixRTC.getRoomSession(room);
-    this.publisher = new LivekitPublisher(log);
   }
 
   otherMemberCount(): number {
-    const userId = this.client.getUserId();
-    const deviceId = this.client.getDeviceId();
-    return this.session.memberships.filter((m) => m.userId !== userId || m.deviceId !== deviceId).length;
+    const { client, session } = this.deps;
+    const userId = client.getSafeUserId();
+    const deviceId = client.getDeviceId();
+    return session.memberships.filter((m) => m.userId !== userId || m.deviceId !== deviceId).length;
   }
 
   async join(): Promise<void> {
+    const { client, room, session, publisher, log } = this.deps;
     try {
-      const userId = this.client.getSafeUserId();
-      const deviceId = this.client.getDeviceId()!;
-      const serviceUrl = await discoverLivekitServiceUrl(this.client, this.log);
-      this.log.info({ serviceUrl }, "joining call");
+      const userId = client.getSafeUserId();
+      const deviceId = client.getDeviceId()!;
+      const serviceUrl = await discoverLivekitServiceUrl(client, log);
+      log.info({ serviceUrl }, "joining call");
 
       // The client syncs with lazy-loaded members, and the session ignores call memberships of users it
       // doesn't know are in the room: it would neither count them nor send them our media key.
-      await this.room.loadMembersIfNeeded();
-      await this.session.ensureRecalculateSessionMembers();
+      await room.loadMembersIfNeeded();
+      await session.ensureRecalculateSessionMembers();
 
-      this.session.on(MatrixRTCSessionEvent.MembershipsChanged, this.onMemberships);
-      this.session.on(MatrixRTCSessionEvent.MembershipManagerError, this.onManagerError);
+      session.on(MatrixRTCSessionEvent.MembershipsChanged, this.onMemberships);
+      session.on(MatrixRTCSessionEvent.MembershipManagerError, this.onManagerError);
       // Compatibility mode (org.matrix.msc3401.call.member state event), which Element Call uses by default.
       // For legacy memberships the member ID must be "@user:server:DEVICE"; that is also our LiveKit identity.
-      this.session.join(
+      session.join(
         { userId, deviceId, memberId: `${userId}:${deviceId}` },
         [{ type: "livekit", livekit_service_url: serviceUrl }],
         { manageMediaKeys: true, membershipEventExpiryMs: MEMBERSHIP_EXPIRY_MS },
       );
 
-      const grant = await fetchSfuGrant(serviceUrl, this.room.roomId, deviceId, await this.client.getOpenIdToken());
-      await this.publisher.connect(grant);
+      await publisher.connect({ serviceUrl, roomId: room.roomId, deviceId, openIdToken: await client.getOpenIdToken() });
       // The session keeps the media keys that arrived while we connected: replay them, then follow new ones.
-      this.session.on(MatrixRTCSessionEvent.EncryptionKeyChanged, this.onKey);
-      this.session.reemitEncryptionKeys();
-      await this.publisher.publish();
+      session.on(MatrixRTCSessionEvent.EncryptionKeyChanged, this.onKey);
+      session.reemitEncryptionKeys();
+      await publisher.publish();
     } catch (err) {
       await this.leave();
       throw err;
@@ -69,28 +108,29 @@ export class CallSession extends EventEmitter<{ members: []; error: [unknown] }>
   }
 
   async leave(): Promise<void> {
-    this.session.off(MatrixRTCSessionEvent.EncryptionKeyChanged, this.onKey);
-    this.session.off(MatrixRTCSessionEvent.MembershipsChanged, this.onMemberships);
-    this.session.off(MatrixRTCSessionEvent.MembershipManagerError, this.onManagerError);
-    const results = await Promise.allSettled([this.session.leave(10_000), this.publisher.close()]);
-    for (const r of results) if (r.status === "rejected") this.log.warn({ err: r.reason }, "error while leaving call");
-    this.log.info("left call");
+    const { session, publisher, log } = this.deps;
+    session.off(MatrixRTCSessionEvent.EncryptionKeyChanged, this.onKey);
+    session.off(MatrixRTCSessionEvent.MembershipsChanged, this.onMemberships);
+    session.off(MatrixRTCSessionEvent.MembershipManagerError, this.onManagerError);
+    const results = await Promise.allSettled([session.leave(10_000), publisher.close()]);
+    for (const r of results) if (r.status === "rejected") log.warn({ err: r.reason }, "error while leaving call");
+    log.info("left call");
   }
 
   sendFrame(frame: Int16Array): Promise<void> {
-    return this.publisher.sendFrame(frame);
+    return this.deps.publisher.sendFrame(frame);
   }
 
   dropBufferedAudio(): void {
-    this.publisher.dropBufferedAudio();
+    this.deps.publisher.dropBufferedAudio();
   }
 
   private readonly onKey = (key: Uint8Array, index: number, _member: unknown, backendIdentity: string) => {
-    this.publisher.setKey(backendIdentity, index, key);
+    this.deps.publisher.setKey(backendIdentity, index, key);
   };
 
   private readonly onMemberships = () => {
-    this.log.debug({ others: this.otherMemberCount() }, "call memberships changed");
+    this.deps.log.debug({ others: this.otherMemberCount() }, "call memberships changed");
     this.emit("members");
   };
 

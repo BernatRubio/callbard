@@ -6,7 +6,7 @@
  */
 import { KnownMembership } from "matrix-js-sdk";
 import { CHANNELS, SAMPLE_RATE, SAMPLES_PER_CHANNEL } from "./audio/pipeline.js";
-import { CallSession } from "./call/rtcSession.js";
+import { openCallSession } from "./call/rtcSession.js";
 import { loadConfig } from "./config.js";
 import { createLogger } from "./logger.js";
 import { startBotClient } from "./matrix/client.js";
@@ -24,7 +24,7 @@ const bot = await startBotClient(cfg, log);
 handleInvites(bot.client, cfg.allowedInviters, log);
 
 const room = await waitForJoinedRoom(roomId);
-const call = new CallSession(bot.client, room, log);
+const call = openCallSession(bot.client, room, log);
 await call.join();
 log.info("playing a 440 Hz tone; press Ctrl+C to stop");
 
