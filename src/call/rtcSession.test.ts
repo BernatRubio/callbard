@@ -204,6 +204,23 @@ describe("CallSession", () => {
     },
   );
 
+  it("leaves the call and rejects when the membership breaks while joining", async () => {
+    const { call, session, publisher, events, errors } = setup({ holdConnect: true });
+    const joined = call.join();
+    await tick();
+    const err = new Error("membership manager failed");
+
+    session.emit(MatrixRTCSessionEvent.MembershipManagerError, err);
+    await tick();
+    expect(events).not.toContain("leave session"); // the LiveKit connection is still being made
+    publisher.finishConnect();
+
+    await expect(joined).rejects.toBe(err);
+    expect(events.slice(-2).sort()).toEqual(["close publisher", "leave session"]);
+    expect(events).not.toContain("publish");
+    expect(errors).toEqual([]);
+  });
+
   it("stops following the session once left, even if leaving fails", async () => {
     const { call, session, publisher, events, errors, memberChanges } = setup();
     await call.join();

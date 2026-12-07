@@ -5,9 +5,12 @@ import type { CallConnection, CallState } from "../player/player.js";
 export interface SingleUseCall {
   /** The call members changed. */
   on(event: "members", listener: () => void): unknown;
-  /** The call broke and can't recover. */
+  /** The call broke and can't recover. Only emitted once join() has resolved. */
   on(event: "error", listener: (err: unknown) => void): unknown;
-  /** Joins the call. If that fails, it cleans up after itself. */
+  /**
+   * Joins the call. Rejects if joining fails, including when the call breaks while joining; it has left
+   * the call by the time it rejects.
+   */
   join(): Promise<void>;
   /** Leaves the call and releases it. Never rejects. */
   leave(): Promise<void>;
