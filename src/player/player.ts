@@ -129,14 +129,13 @@ export class Player {
 
   /** Resolves a !play query and queues its tracks, joining the call if needed. */
   private async play(query: string, requestedBy: string): Promise<string | undefined> {
-    const wasIdle = this.state === "idle";
     const resolved = await this.deps.resolveTracks(query);
     if (resolved.length === 0) return `No results for "${query}".`;
     const tracks = resolved.map((t) => ({ ...t, requestedBy }));
     const position = await this.enqueue(tracks);
     if (tracks.length > 1) return `Queued ${tracks.length} songs.`;
-    // When idle, the "Now playing" announcement says it all.
-    return wasIdle ? undefined : `Queued ${describeTrack(tracks[0]!)} at position ${position}.`;
+    // If it started right away, the "Now playing" announcement says it all.
+    return this.queue.current === tracks[0] ? undefined : `Queued ${describeTrack(tracks[0]!)} at position ${position}.`;
   }
 
   /** Joins the room's call if not already in it. */

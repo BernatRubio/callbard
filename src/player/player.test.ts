@@ -55,7 +55,7 @@ class FakeDecoder implements Decoder {
 }
 
 /** Each word of a query is a track named after it; "name:SECONDS" gives it a duration. "none" finds nothing. */
-async function resolveTracks(query: string): Promise<ResolvedTrack[]> {
+function lookUp(query: string): ResolvedTrack[] {
   if (query === "none") return [];
   return query.split(/\s+/).map((word) => {
     const [title = word, seconds] = word.split(":");
@@ -67,13 +67,17 @@ function setup() {
   const calls: FakeCall[] = [];
   const decoders: FakeDecoder[] = [];
   const announcements: string[] = [];
+  const held = new Map<string, Promise<void>>();
   const player = new Player({
     openCall: () => {
       const c = new FakeCall();
       calls.push(c);
       return c;
     },
-    resolveTracks,
+    resolveTracks: async (query) => {
+      await held.get(query);
+      return lookUp(query);
+    },
     startDecoder: () => {
       const d = new FakeDecoder();
       decoders.push(d);
@@ -90,7 +94,13 @@ function setup() {
     if (!parsed?.ok) throw new Error(`not a valid command: ${text}`);
     return player.run(parsed.command, sender);
   };
-  return { player, send, calls, decoders, announcements };
+  /** Keeps the lookup of `query` pending until the returned function is called. */
+  const hold = (query: string) => {
+    const gate = Promise.withResolvers<void>();
+    held.set(query, gate.promise);
+    return () => gate.resolve();
+  };
+  return { player, send, hold, calls, decoders, announcements };
 }
 
 const tick = () => new Promise((r) => setImmediate(r));
@@ -122,6 +132,19 @@ describe("Player", () => {
     expect(await send("!play c:3725")).toBe("Queued c (1:02:05) at position 2.");
     expect(await send("!play d e")).toBe("Queued 2 songs.");
     expect(await send("!play f")).toBe("Queued f at position 5.");
+  });
+
+  it("confirms a !play queued while an earlier one starts", async () => {
+    const { send, hold, announcements } = setup();
+    const releaseA = hold("a");
+    const releaseB = hold("b");
+    const replyA = send("!play a");
+    const replyB = send("!play b");
+    releaseA();
+    expect(await replyA).toBeUndefined();
+    expect(announcements).toEqual(["Now playing: a"]);
+    releaseB();
+    expect(await replyB).toBe("Queued b at position 1.");
   });
 
   it("!skip stops the current decoder and moves on", async () => {
