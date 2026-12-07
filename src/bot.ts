@@ -9,13 +9,9 @@ import {
   type MatrixEvent,
   type Room,
 } from "matrix-js-sdk";
-import { startDecoder } from "./audio/pipeline.js";
-import { resolveTracks } from "./audio/youtube.js";
-import { CallSession } from "./call/rtcSession.js";
-import type { Config } from "./config.js";
 import type { Logger } from "./logger.js";
 import { parseCommand } from "./player/commands.js";
-import { Player } from "./player/player.js";
+import type { Player } from "./player/player.js";
 
 /**
  * How long to wait for the room key of a message the bot couldn't decrypt. After a restart it comes from
@@ -24,6 +20,9 @@ import { Player } from "./player/player.js";
  */
 const LATE_KEY_TIMEOUT_MS = 10_000;
 
+/** Makes a room's Player. `announce` posts an announcement to that room. */
+export type MakePlayer = (room: Room, announce: (text: string) => void) => Player;
+
 /** Turns room messages into commands for each room's Player, and sends its replies and announcements. */
 export class MusicBot {
   private readonly players = new Map<string, Player>();
@@ -31,7 +30,7 @@ export class MusicBot {
 
   constructor(
     private readonly client: MatrixClient,
-    private readonly cfg: Config,
+    private readonly makePlayer: MakePlayer,
     private readonly log: Logger,
   ) {}
 
@@ -99,16 +98,7 @@ export class MusicBot {
   private playerFor(room: Room): Player {
     let player = this.players.get(room.roomId);
     if (!player) {
-      const log = this.log.child({ roomId: room.roomId });
-      player = new Player({
-        openCall: () => new CallSession(this.client, room, log),
-        resolveTracks: (query) => resolveTracks(query, this.cfg.ytdlpPath),
-        startDecoder: (url) => startDecoder(url, this.cfg.ytdlpPath, this.cfg.ffmpegPath),
-        announce: (text) => this.send(room, text),
-        idleTimeoutMs: this.cfg.idleTimeoutMs,
-        defaultVolume: this.cfg.defaultVolume,
-        log,
-      });
+      player = this.makePlayer(room, (text) => this.send(room, text));
       this.players.set(room.roomId, player);
     }
     return player;
