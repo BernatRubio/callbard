@@ -9,7 +9,7 @@ callbard is an open-source Matrix bot that joins a room's call (Element Call / M
 
 ## Layout
 
-- `src/player/`: commands and playback: parsing, replies, queue, pause, volume, idle timeout, prefetch. `Player.run(command, sender)` carries out a command and returns its reply. It's pure; the call, track lookup and decoder are injected (`CallConnection`, `resolveTracks`, `Decoder`), so player tests use fakes and drive it through commands. Put new commands and playback behaviour here, test-first.
+- `src/player/`: commands and playback: parsing, replies, queue, pause, volume, idle timeout, prefetch. `Player.run(command, sender)` carries out a command and returns its reply. It's pure; the call, track lookup and decoder are injected (`CallConnection`, `resolveTracks`, `Decoder`), so player tests use fakes and drive it through commands. Put new commands and playback behaviour here, test-first. Joining and leaving the room's call, one call at a time, is `RoomCall`'s job (`roomCall.ts`), tested through the Player.
 - `src/call/`: `CallSession` (`rtcSession.ts`) is the player's `CallConnection`: MatrixRTC membership and media keys, plus the encrypted LiveKit publisher (`livekit.ts`).
 - `src/matrix/`: login, encryption, invites. `src/bot.ts` turns room messages into commands for each room's `Player` and sends its replies and announcements.
 - `src/audio/`: a `Decoder` runs `yt-dlp | ffmpeg` and hands out the track's 10 ms frames of 48 kHz stereo audio; reading them throws yt-dlp's or ffmpeg's error after the last frame. Its tests run the stand-ins in `src/audio/testdata/` instead of the real tools.
