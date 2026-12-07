@@ -1,5 +1,7 @@
 import { EventEmitter } from "node:events";
-import type { CallConnection, CallState } from "../player/player.js";
+
+/** A call still leaving counts as "out": as far as the player is concerned, it has left. */
+export type CallState = "out" | "joining" | "in";
 
 /** One stay in the room's call, as `CallSession` provides it: joined at most once, then left. */
 export interface SingleUseCall {
@@ -36,7 +38,12 @@ export class JoinCancelledError extends Error {
  * matrix-js-sdk keeps one MatrixRTC session per room, so a call still leaving would end the next call's
  * membership. A join therefore waits until every earlier call has left.
  */
-export class RoomCall extends EventEmitter<{ members: []; lost: [unknown] }> implements CallConnection {
+export class RoomCall extends EventEmitter<{
+  /** The call members changed. */
+  members: [];
+  /** The call broke and can't recover. The connection has already started leaving it. */
+  lost: [unknown];
+}> {
   private current: SingleUseCall | undefined;
   private joining: { done: Promise<void>; cancel: AbortController } | undefined;
   /** Settles once every call opened so far has left. */
@@ -51,6 +58,10 @@ export class RoomCall extends EventEmitter<{ members: []; lost: [unknown] }> imp
     return this.joining ? "joining" : "out";
   }
 
+  /**
+   * Joins the call, once any earlier call has left; resolves at once if already in it. Overlapping joins
+   * share one. Rejects if joining fails, or with JoinCancelledError if leave() cancels it.
+   */
   join(): Promise<void> {
     if (this.current) return Promise.resolve();
     if (!this.joining) {
@@ -63,6 +74,7 @@ export class RoomCall extends EventEmitter<{ members: []; lost: [unknown] }> imp
     return this.joining.done;
   }
 
+  /** Leaves the call, cancelling a join under way. Resolves once every earlier call has left. Never rejects. */
   async leave(): Promise<void> {
     const joining = this.joining;
     this.joining = undefined;
@@ -75,14 +87,20 @@ export class RoomCall extends EventEmitter<{ members: []; lost: [unknown] }> imp
     await this.leaving;
   }
 
+  /** The number of call members other than the bot; 0 when out of the call. */
   otherMemberCount(): number {
     return this.current?.otherMemberCount() ?? 0;
   }
 
+  /**
+   * Resolves once the frame is buffered. Blocks while the buffer is full, which paces playback.
+   * Drops the frame when not in the call.
+   */
   sendFrame(frame: Int16Array): Promise<void> {
     return this.current?.sendFrame(frame) ?? Promise.resolve();
   }
 
+  /** Drops audio that is buffered but not yet sent. */
   dropBufferedAudio(): void {
     this.current?.dropBufferedAudio();
   }
