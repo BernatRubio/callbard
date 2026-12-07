@@ -60,6 +60,16 @@ export async function fetchSfuGrant(
   return { url: body.url, jwt: body.jwt };
 }
 
+/**
+ * Wraps 10 ms of samples in an rtc-node AudioFrame. rtc-node hands native code the frame's whole
+ * ArrayBuffer and ignores byteOffset (AudioFrame.protoInfo), so a view into a larger buffer would send
+ * the wrong samples: copy one into a buffer of its own.
+ */
+export function toAudioFrame(samples: Int16Array): AudioFrame {
+  const ownsBuffer = samples.byteOffset === 0 && samples.buffer.byteLength === samples.byteLength;
+  return new AudioFrame(ownsBuffer ? samples : samples.slice(), SAMPLE_RATE, CHANNELS, SAMPLES_PER_CHANNEL);
+}
+
 /** One encrypted LiveKit connection that publishes a single audio track. */
 export class LivekitPublisher implements Publisher {
   private readonly room = new Room();
@@ -104,7 +114,7 @@ export class LivekitPublisher implements Publisher {
   }
 
   sendFrame(frame: Int16Array): Promise<void> {
-    return this.source.captureFrame(new AudioFrame(frame, SAMPLE_RATE, CHANNELS, SAMPLES_PER_CHANNEL));
+    return this.source.captureFrame(toAudioFrame(frame));
   }
 
   dropBufferedAudio(): void {

@@ -1,5 +1,25 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ELEMENT_CALL_KEY_PROVIDER_OPTIONS, fetchSfuGrant } from "./livekit.js";
+import { CHANNELS, SAMPLES_PER_CHANNEL } from "../audio/pipeline.js";
+import { ELEMENT_CALL_KEY_PROVIDER_OPTIONS, fetchSfuGrant, toAudioFrame } from "./livekit.js";
+
+const FRAME_SAMPLES = SAMPLES_PER_CHANNEL * CHANNELS;
+
+describe("toAudioFrame", () => {
+  // rtc-node hands native code the frame's whole ArrayBuffer and ignores byteOffset.
+  it("gives a frame that is a view into a larger buffer its own buffer", () => {
+    const pcm = new Int16Array(FRAME_SAMPLES * 2).map((_, i) => i);
+    const samples = pcm.subarray(FRAME_SAMPLES);
+    const { data } = toAudioFrame(samples);
+    expect(data.byteOffset).toBe(0);
+    expect(data.buffer.byteLength).toBe(data.byteLength);
+    expect(data).toEqual(samples);
+  });
+
+  it("doesn't copy a frame that already owns its buffer", () => {
+    const samples = new Int16Array(FRAME_SAMPLES).fill(7);
+    expect(toAudioFrame(samples).data).toBe(samples);
+  });
+});
 
 describe("ELEMENT_CALL_KEY_PROVIDER_OPTIONS", () => {
   it("matches Element Call's key provider settings", () => {
