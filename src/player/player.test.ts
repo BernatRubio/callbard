@@ -1,75 +1,14 @@
-import { EventEmitter } from "node:events";
 import { PassThrough } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pino } from "pino";
 import { CHANNELS, SAMPLES_PER_CHANNEL, type Decoder } from "../audio/pipeline.js";
+import type { ResolvedTrack } from "../audio/youtube.js";
+import { fakeCalls } from "../call/fakeCall.testing.js";
+import { RoomCall } from "../call/roomCall.js";
+import { HELP_TEXT, parseCommand } from "./commands.js";
+import { Player } from "./player.js";
 
 const FRAME_SAMPLES = SAMPLES_PER_CHANNEL * CHANNELS;
-import type { ResolvedTrack } from "../audio/youtube.js";
-import { HELP_TEXT, parseCommand } from "./commands.js";
-import { Player, type CallConnection, type CallState } from "./player.js";
-
-/** A call connection whose joins finish when the test says so, if told to hold them. */
-class FakeCall extends EventEmitter<{ members: []; lost: [unknown] }> implements CallConnection {
-  state: CallState = "out";
-  joins = 0;
-  leaves = 0;
-  frames: Int16Array[] = [];
-  private others = 1;
-  private pendingJoin: PromiseWithResolvers<void> | undefined;
-
-  constructor(private readonly holdJoins: boolean) {
-    super();
-  }
-  join() {
-    if (this.state === "in") return Promise.resolve();
-    if (!this.pendingJoin) {
-      this.joins++;
-      this.state = "joining";
-      this.pendingJoin = Promise.withResolvers();
-      // Like a real call, it joins asynchronously.
-      if (!this.holdJoins) queueMicrotask(() => this.finishJoin());
-    }
-    return this.pendingJoin.promise;
-  }
-  finishJoin() {
-    this.settleJoin("in");
-  }
-  failJoin(message: string) {
-    this.settleJoin("out", new Error(message));
-  }
-  async leave() {
-    this.settleJoin("out", new Error("left before joining finished"));
-    if (this.state === "in") this.leaves++;
-    this.state = "out";
-  }
-  /** The call breaks, as when the membership manager fails. */
-  lose() {
-    this.state = "out";
-    this.leaves++;
-    this.emit("lost", new Error("membership manager failed"));
-  }
-  otherMemberCount() {
-    return this.state === "in" ? this.others : 0;
-  }
-  setOthers(n: number) {
-    this.others = n;
-    this.emit("members");
-  }
-  async sendFrame(frame: Int16Array) {
-    if (this.state === "in") this.frames.push(frame);
-  }
-  dropBufferedAudio() {}
-
-  private settleJoin(state: CallState, err?: Error) {
-    const pending = this.pendingJoin;
-    if (!pending) return;
-    this.pendingJoin = undefined;
-    this.state = state;
-    if (err) pending.reject(err);
-    else pending.resolve();
-  }
-}
 
 /** A decoder whose frames the test pushes by hand. */
 class FakeDecoder implements Decoder {
@@ -108,13 +47,13 @@ function lookUp(query: string): ResolvedTrack[] {
   });
 }
 
-function setup({ holdJoins = false } = {}) {
-  const call = new FakeCall(holdJoins);
+function setup({ holdJoins = false, holdLeaves = false } = {}) {
+  const { open, calls, events, inCall } = fakeCalls({ holdJoins, holdLeaves });
   const decoders: FakeDecoder[] = [];
   const announcements: string[] = [];
   const held = new Map<string, Promise<void>>();
   const player = new Player({
-    call,
+    call: new RoomCall(open),
     resolveTracks: async (query) => {
       await held.get(query);
       return lookUp(query);
@@ -141,7 +80,9 @@ function setup({ holdJoins = false } = {}) {
     held.set(query, gate.promise);
     return () => gate.resolve();
   };
-  return { player, send, hold, call, decoders, announcements };
+  /** Every frame sent to any call. */
+  const frames = () => calls.flatMap((c) => c.frames);
+  return { player, send, hold, calls, events, inCall, frames, decoders, announcements };
 }
 
 const tick = () => new Promise((r) => setImmediate(r));
@@ -151,17 +92,17 @@ describe("Player", () => {
   afterEach(() => vi.useRealTimers());
 
   it("joins the call on !play and plays tracks in order", async () => {
-    const { send, call, decoders, announcements } = setup();
+    const { send, inCall, frames, decoders, announcements } = setup();
     expect(await send("!play a b")).toBe("Queued 2 songs.");
     await tick();
-    expect(call.state).toBe("in");
+    expect(inCall()).toBe(true);
     expect(announcements).toEqual(["Now playing: a"]);
 
     decoders[0]!.push(3);
     decoders[0]!.end();
     await tick();
     await tick();
-    expect(call.frames).toHaveLength(3);
+    expect(frames()).toHaveLength(3);
     expect(announcements).toEqual(["Now playing: a", "Now playing: b"]);
   });
 
@@ -214,7 +155,7 @@ describe("Player", () => {
   });
 
   it("!pause holds playback and !resume continues", async () => {
-    const { send, call, decoders } = setup();
+    const { send, frames, decoders } = setup();
     expect(await send("!pause")).toBe("Nothing is playing.");
     expect(await send("!resume")).toBe("Nothing is paused.");
     await send("!play a");
@@ -222,17 +163,17 @@ describe("Player", () => {
     expect(await send("!pause")).toBe("Paused.");
     decoders[0]!.push(2);
     await tick();
-    expect(call.frames).toHaveLength(0);
+    expect(frames()).toHaveLength(0);
     expect(await send("!resume")).toBe("Resumed.");
     await tick();
-    expect(call.frames).toHaveLength(2);
+    expect(frames()).toHaveLength(2);
     expect(await send("!resume")).toBe("Nothing is paused.");
     expect(await send("!pause")).toBe("Paused.");
     expect(await send("!pause")).toBe("Nothing is playing.");
   });
 
   it("!skip while paused moves on to the next track", async () => {
-    const { send, call, decoders } = setup();
+    const { send, frames, decoders } = setup();
     await send("!play a b");
     await tick();
     await send("!pause");
@@ -244,11 +185,11 @@ describe("Player", () => {
     expect(await send("!np")).toBe("Now playing: b [0:00]\nRequested by @u:hs"); // not paused
     decoders[1]!.push(1);
     await tick();
-    expect(call.frames).toHaveLength(1); // only b's frame; a's was dropped
+    expect(frames()).toHaveLength(1); // only b's frame; a's was dropped
   });
 
   it("!volume shows the volume and sets the gain", async () => {
-    const { send, call, decoders } = setup();
+    const { send, frames, decoders } = setup();
     expect(await send("!volume")).toBe("Volume: 100");
     await send("!play a");
     await tick();
@@ -256,129 +197,218 @@ describe("Player", () => {
     expect(await send("!volume")).toBe("Volume: 50");
     decoders[0]!.push(1, 4096);
     await tick();
-    expect(call.frames[0]![0]).toBe(1024);
+    expect(frames()[0]![0]).toBe(1024);
   });
 
   it("!stop clears everything and leaves the call", async () => {
-    const { send, call, decoders } = setup();
+    const { send, events, inCall, decoders } = setup();
     expect(await send("!stop")).toBe("I'm not in the call.");
     await send("!play a b");
     await tick();
     expect(await send("!stop")).toBe("Stopped and left the call.");
     await tick();
     expect(decoders[0]!.stopped).toBe(true);
-    expect(call.state).toBe("out");
+    expect(inCall()).toBe(false);
+    expect(events).toEqual(["join 0", "leave 0", "left 0"]);
     expect(await send("!np")).toBe("Nothing is playing.");
     expect(await send("!queue")).toBe("The queue is empty.");
     expect(await send("!stop")).toBe("I'm not in the call.");
   });
 
-  it("reports a call it couldn't join", async () => {
-    const { send, call } = setup({ holdJoins: true });
+  it("reports a call it couldn't join, and tries a new call on the next !play", async () => {
+    const { send, calls, events, inCall } = setup({ holdJoins: true });
     const play = send("!play a");
     await tick();
-    call.failJoin("no LiveKit service");
+    calls[0]!.failJoin("no LiveKit service");
     await expect(play).rejects.toThrow("no LiveKit service");
     expect(await send("!stop")).toBe("I'm not in the call.");
+
+    const again = send("!play a");
+    await tick();
+    calls[1]!.finishJoin();
+    expect(await again).toBeUndefined();
+    expect(inCall()).toBe(true);
+    expect(events).toEqual(["join 0", "join 1"]);
+  });
+
+  it("sends audio to the call it is in, and drops what is buffered on !skip", async () => {
+    const { send, calls, decoders } = setup();
+    await send("!play a b");
+    await tick();
+    decoders[0]!.push(1);
+    await tick();
+    await send("!skip");
+    await tick();
+    expect(calls[0]!.dropped).toBe(1);
+    await send("!stop");
+    await send("!play c");
+    await tick();
+    decoders[2]!.push(2);
+    await tick();
+    expect(calls[0]!.frames).toHaveLength(1);
+    expect(calls[1]!.frames).toHaveLength(2);
   });
 
   describe("!stop wins over the commands sent before it", () => {
-    it("cancels a !play that is joining the call", async () => {
-      const { send, call, decoders, announcements } = setup({ holdJoins: true });
+    it("cancels a !play that is joining the call, and leaves the call once the join lands", async () => {
+      const { send, calls, events, inCall, decoders, announcements } = setup({ holdJoins: true });
       const play = send("!play a");
       await tick();
-      expect(call.state).toBe("joining");
-      expect(await send("!stop")).toBe("Stopped and left the call.");
+      expect(events).toEqual(["join 0"]);
+      const stop = send("!stop");
+      await tick();
+      calls[0]!.finishJoin();
+      expect(await stop).toBe("Stopped and left the call.");
       expect(await play).toBeUndefined();
-      expect(call.state).toBe("out");
+      expect(events).toEqual(["join 0", "leave 0", "left 0"]);
+      expect(inCall()).toBe(false);
       expect(announcements).toEqual([]);
       expect(decoders).toHaveLength(0);
     });
 
+    it("cancels a !play whose join then fails, without reporting the failure", async () => {
+      const { send, calls, events } = setup({ holdJoins: true });
+      const play = send("!play a");
+      await tick();
+      const stop = send("!stop");
+      calls[0]!.failJoin("no LiveKit service");
+      expect(await stop).toBe("Stopped and left the call.");
+      expect(await play).toBeUndefined();
+      expect(events).toEqual(["join 0"]);
+    });
+
     it("cancels a !play that is still looking up its song", async () => {
-      const { send, hold, call } = setup();
+      const { send, hold, calls } = setup();
       const release = hold("a");
       const play = send("!play a");
       expect(await send("!stop")).toBe("Stopped.");
       release();
       expect(await play).toBeUndefined();
-      expect(call.joins).toBe(0);
+      expect(calls).toHaveLength(0);
     });
 
     it("drops a !play still looking up its song when it leaves the call", async () => {
-      const { send, hold, call, announcements } = setup();
+      const { send, hold, calls, announcements } = setup();
       await send("!join");
       const release = hold("a");
       const play = send("!play a");
       expect(await send("!stop")).toBe("Stopped and left the call.");
       release();
       expect(await play).toBeUndefined();
-      expect(call.joins).toBe(1);
+      expect(calls).toHaveLength(1);
       expect(announcements).toEqual([]);
     });
 
-    it("still carries out a !play sent after the !stop", async () => {
-      const { send, call, announcements } = setup({ holdJoins: true });
+    it("still carries out a !play sent after the !stop, in a new call once the cancelled one has left", async () => {
+      const { send, calls, events, inCall, announcements } = setup({ holdJoins: true });
       const first = send("!play a");
       await tick();
       const stop = send("!stop");
       const second = send("!play b");
       await tick();
+      expect(events).toEqual(["join 0"]);
+      calls[0]!.finishJoin();
       expect(await stop).toBe("Stopped and left the call.");
-      call.finishJoin();
+      await tick();
+      expect(events).toEqual(["join 0", "leave 0", "left 0", "join 1"]);
+      calls[1]!.finishJoin();
       expect(await second).toBeUndefined(); // it started right away
       expect(await first).toBeUndefined();
-      expect(call.joins).toBe(2);
+      expect(inCall()).toBe(true);
       expect(announcements).toEqual(["Now playing: b"]);
+    });
+  });
+
+  describe("one call at a time", () => {
+    it("joins again only once the previous call has left", async () => {
+      const { send, calls, events, announcements } = setup({ holdLeaves: true });
+      await send("!play a");
+      await tick();
+      const stop = send("!stop");
+      const play = send("!play b");
+      await tick();
+      expect(events).toEqual(["join 0", "leave 0"]);
+      calls[0]!.finishLeave();
+      expect(await stop).toBe("Stopped and left the call.");
+      expect(await play).toBeUndefined();
+      expect(events).toEqual(["join 0", "leave 0", "left 0", "join 1"]);
+      expect(announcements.at(-1)).toBe("Now playing: b");
+    });
+
+    it("cancels a !play waiting for the previous call to leave, without joining", async () => {
+      const { send, calls, events } = setup({ holdLeaves: true });
+      await send("!join");
+      const firstStop = send("!stop");
+      const play = send("!play a");
+      await tick();
+      const secondStop = send("!stop");
+      calls[0]!.finishLeave();
+      expect(await firstStop).toBe("Stopped and left the call.");
+      expect(await secondStop).toBe("Stopped and left the call.");
+      expect(await play).toBeUndefined();
+      expect(events).toEqual(["join 0", "leave 0", "left 0"]);
+      expect(calls).toHaveLength(1);
     });
   });
 
   describe("leaving the call on its own keeps a !play that is starting", () => {
     it("after the idle timeout", async () => {
-      const { send, hold, call, announcements } = setup();
+      const { send, hold, calls, inCall, announcements } = setup();
       await send("!join");
       const release = hold("a");
       const play = send("!play a");
       await vi.advanceTimersByTimeAsync(60_000);
-      expect(call.state).toBe("out");
+      expect(inCall()).toBe(false);
       release();
       expect(await play).toBeUndefined();
-      expect(call.joins).toBe(2);
+      expect(calls).toHaveLength(2);
       expect(announcements).toEqual(["Leaving the call because nothing is playing.", "Now playing: a"]);
     });
 
     it("after losing the call", async () => {
-      const { send, hold, call, announcements } = setup();
+      const { send, hold, calls, events, inCall, announcements } = setup();
       await send("!join");
       const release = hold("a");
       const play = send("!play a");
-      call.lose();
+      calls[0]!.break();
       await tick();
-      expect(call.state).toBe("out");
+      expect(inCall()).toBe(false);
       release();
       expect(await play).toBeUndefined();
-      expect(call.joins).toBe(2);
+      expect(events).toEqual(["join 0", "leave 0", "left 0", "join 1"]);
       expect(announcements).toEqual(["Lost the connection to the call.", "Now playing: a"]);
     });
   });
 
+  it("ignores a call breaking before it has joined or after it has left", async () => {
+    const { send, calls, announcements } = setup({ holdJoins: true });
+    const play = send("!play a");
+    await tick();
+    calls[0]!.break(new Error("too early"));
+    calls[0]!.finishJoin();
+    expect(await play).toBeUndefined();
+    await send("!stop");
+    calls[0]!.break(new Error("too late"));
+    expect(announcements).toEqual(["Now playing: a"]);
+  });
+
   it("leaves after the idle timeout when the queue runs out", async () => {
-    const { send, call, decoders, announcements } = setup();
+    const { send, inCall, decoders, announcements } = setup();
     await send("!play a");
     await tick();
     decoders[0]!.end();
     await tick();
     await tick();
     expect(await send("!np")).toBe("Nothing is playing.");
-    expect(call.state).toBe("in");
+    expect(inCall()).toBe(true);
 
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(call.state).toBe("out");
+    expect(inCall()).toBe(false);
     expect(announcements.at(-1)).toBe("Leaving the call because nothing is playing.");
   });
 
   it("a new track cancels the idle timer", async () => {
-    const { send, call, decoders, announcements } = setup();
+    const { send, inCall, decoders, announcements } = setup();
     await send("!play a");
     await tick();
     decoders[0]!.end();
@@ -388,46 +418,46 @@ describe("Player", () => {
     expect(await send("!play b")).toBeUndefined();
     await tick();
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(call.state).toBe("in");
+    expect(inCall()).toBe(true);
     expect(announcements.at(-1)).toBe("Now playing: b");
   });
 
   it("leaves when nobody else is in the call for the idle timeout", async () => {
-    const { send, call, announcements } = setup();
+    const { send, calls, inCall, announcements } = setup();
     await send("!play a");
     await tick();
-    call.setOthers(0);
+    calls[0]!.setOthers(0);
     await vi.advanceTimersByTimeAsync(59_000);
-    call.setOthers(1); // someone came back
+    calls[0]!.setOthers(1); // someone came back
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(call.state).toBe("in");
+    expect(inCall()).toBe(true);
 
-    call.setOthers(0);
+    calls[0]!.setOthers(0);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(call.state).toBe("out");
+    expect(inCall()).toBe(false);
     expect(announcements.at(-1)).toBe("Leaving the call because nobody else is in the call.");
   });
 
   it("leaves an empty call even when playback starts there", async () => {
-    const { send, call, announcements } = setup();
+    const { send, calls, inCall, announcements } = setup();
     expect(await send("!join")).toBe("Joined the call. Use !play to start the music.");
-    call.setOthers(0);
+    calls[0]!.setOthers(0);
     await send("!play a");
     await tick();
     expect(announcements).toEqual(["Now playing: a"]);
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(call.state).toBe("out");
+    expect(inCall()).toBe(false);
     expect(announcements.at(-1)).toBe("Leaving the call because nobody else is in the call.");
   });
 
   it("!join alone joins once and starts the idle timer", async () => {
-    const { send, call } = setup();
+    const { send, calls, inCall } = setup();
     const joined = "Joined the call. Use !play to start the music.";
     expect(await Promise.all([send("!join"), send("!join")])).toEqual([joined, joined]);
-    expect(call.joins).toBe(1);
+    expect(calls).toHaveLength(1);
     expect(await send("!join")).toBe("I'm already in the call.");
     await vi.advanceTimersByTimeAsync(60_000);
-    expect(call.state).toBe("out");
+    expect(inCall()).toBe(false);
   });
 
   it("prefetches the next track near the end of the current one and uses it", async () => {
