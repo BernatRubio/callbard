@@ -9,11 +9,12 @@ export const CHANNELS = 2;
 export const FRAME_MS = 10;
 export const SAMPLES_PER_CHANNEL = (SAMPLE_RATE * FRAME_MS) / 1000;
 const BYTES_PER_SAMPLE = 2;
-export const FRAME_BYTES = SAMPLES_PER_CHANNEL * CHANNELS * BYTES_PER_SAMPLE;
+const FRAME_BYTES = SAMPLES_PER_CHANNEL * CHANNELS * BYTES_PER_SAMPLE;
 
 /**
  * Cuts a raw s16le byte stream into 10 ms frames, padding the last partial frame with silence.
  * Int16Array is host-endian, which is little-endian on arm64 and x86, matching s16le.
+ * Exported for its test only; callers get frames from a Decoder.
  */
 export async function* toFrames(pcm: AsyncIterable<Buffer>): AsyncGenerator<Int16Array> {
   let rest: Buffer = Buffer.alloc(0);
@@ -55,11 +56,14 @@ export const FFMPEG_ARGS = [
   "pipe:1",
 ];
 
+/** One track being decoded. Its processes start at once, so a decoder can warm up before its track plays. */
 export interface Decoder {
-  /** Raw 48 kHz stereo s16le PCM. */
-  pcm: Readable;
-  /** Resolves when both processes exit cleanly; rejects with a readable message otherwise. */
-  finished: Promise<void>;
+  /**
+   * The track as 10 ms frames of 48 kHz stereo audio, each with its own ArrayBuffer. Ends once yt-dlp and
+   * ffmpeg exit, or throws a readable message saying why they failed. Ends quietly after stop(). Read it once.
+   */
+  frames: AsyncIterable<Int16Array>;
+  /** Kills both processes. Safe to call more than once. */
   stop(): void;
 }
 
@@ -84,10 +88,11 @@ export function startDecoder(url: string, ytdlpPath: string, ffmpegPath: string)
     if (y.code !== 0) throw new Error(`yt-dlp failed: ${lastErrorLine(ytdlpErr()) || `exit code ${y.code}`}`);
     if (f.code !== 0) throw new Error(`ffmpeg failed: ${lastErrorLine(ffmpegErr()) || `exit code ${f.code}`}`);
   });
+  // A failure is reported through `frames`; a decoder that is never read must not reject unhandled.
+  finished.catch(() => {});
 
   return {
-    pcm: ffmpeg.stdout,
-    finished,
+    frames: readFrames(ffmpeg.stdout, finished),
     stop() {
       if (stopped) return;
       stopped = true;
@@ -95,6 +100,12 @@ export function startDecoder(url: string, ytdlpPath: string, ffmpegPath: string)
       ffmpeg.kill("SIGKILL");
     },
   };
+}
+
+/** The PCM as frames, then the processes' failure, if any. */
+async function* readFrames(pcm: Readable, finished: Promise<void>): AsyncGenerator<Int16Array> {
+  yield* toFrames(pcm);
+  await finished;
 }
 
 function exitOf(child: ChildProcess): Promise<{ code: number | null; error?: Error }> {
