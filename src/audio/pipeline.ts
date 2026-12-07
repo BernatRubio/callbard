@@ -77,6 +77,16 @@ export function startDecoder(url: string, ytdlpPath: string, ffmpegPath: string)
   // ffmpeg exiting first (or being killed) makes the pipe error; the exit codes tell the real story.
   ffmpeg.stdin.on("error", () => {});
   ytdlp.stdout.on("error", () => {});
+  // Once ffmpeg is gone, nothing reads yt-dlp's output: it would block on the full pipe and never exit.
+  // Stop it, and report ffmpeg's outcome rather than the kill's.
+  let ytdlpCut = false;
+  const cutYtdlp = () => {
+    if (ytdlp.exitCode !== null || ytdlp.signalCode !== null) return;
+    ytdlpCut = true;
+    ytdlp.kill("SIGKILL");
+  };
+  ffmpeg.once("close", cutYtdlp);
+  ffmpeg.once("error", cutYtdlp);
 
   const ytdlpErr = tailOf(ytdlp);
   const ffmpegErr = tailOf(ffmpeg);
@@ -85,7 +95,8 @@ export function startDecoder(url: string, ytdlpPath: string, ffmpegPath: string)
     if (stopped) return;
     if (y.error) throw new Error(`could not run yt-dlp: ${y.error.message}`);
     if (f.error) throw new Error(`could not run ffmpeg: ${f.error.message}`);
-    if (y.code !== 0) throw new Error(`yt-dlp failed: ${lastErrorLine(ytdlpErr()) || `exit code ${y.code}`}`);
+    const ytdlpKilledByUs = ytdlpCut && y.signal === "SIGKILL";
+    if (y.code !== 0 && !ytdlpKilledByUs) throw new Error(`yt-dlp failed: ${lastErrorLine(ytdlpErr()) || `exit code ${y.code}`}`);
     if (f.code !== 0) throw new Error(`ffmpeg failed: ${lastErrorLine(ffmpegErr()) || `exit code ${f.code}`}`);
   });
   // A failure is reported through `frames`; a decoder that is never read must not reject unhandled.
@@ -108,10 +119,10 @@ async function* readFrames(pcm: Readable, finished: Promise<void>): AsyncGenerat
   await finished;
 }
 
-function exitOf(child: ChildProcess): Promise<{ code: number | null; error?: Error }> {
+function exitOf(child: ChildProcess): Promise<{ code: number | null; signal?: NodeJS.Signals | null; error?: Error }> {
   return new Promise((resolve) => {
     child.once("error", (error) => resolve({ code: null, error }));
-    child.once("close", (code) => resolve({ code }));
+    child.once("close", (code, signal) => resolve({ code, signal }));
   });
 }
 

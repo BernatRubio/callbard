@@ -55,10 +55,14 @@ describe("startDecoder", () => {
     /** Downloads two and a half frames. */
     ytdlp: `head -c ${FRAME_BYTES * 2 + FRAME_BYTES / 2} /dev/zero`,
     ytdlpUnavailable: `echo "WARNING: slow" >&2; echo "ERROR: [youtube] abc: Video unavailable" >&2; exit 1`,
+    /** Starts downloading a moment later, more than a pipe holds. */
+    ytdlpLong: "sleep 0.2; head -c 2000000 /dev/zero",
     /** Never sends anything. */
     ytdlpStuck: "exec sleep 30",
     /** Passes the audio through unchanged. */
     ffmpeg: "exec cat",
+    /** Fails without reading its input, as when it has no decoder for the format. */
+    ffmpegNoDecoder: `echo "Decoder (codec opus) not found for input stream #0:0" >&2; exit 1`,
     ffmpegInvalid: `cat > /dev/null; echo "pipe:0: Invalid data found when processing input" >&2; exit 1`,
   };
   let dir: string;
@@ -95,6 +99,20 @@ describe("startDecoder", () => {
     const decoder = startDecoder("https://yt/a", path("ytdlp"), path("ffmpegInvalid"));
 
     await expect(readAll(decoder)).rejects.toThrow("ffmpeg failed: pipe:0: Invalid data found when processing input");
+  });
+
+  it("throws ffmpeg's error when ffmpeg fails before yt-dlp has sent everything", async () => {
+    const decoder = startDecoder("https://yt/a", path("ytdlpLong"), path("ffmpegNoDecoder"));
+
+    await expect(readAll(decoder)).rejects.toThrow(
+      "ffmpeg failed: Decoder (codec opus) not found for input stream #0:0",
+    );
+  });
+
+  it("says when ffmpeg can't be run, even while yt-dlp is sending", async () => {
+    const decoder = startDecoder("https://yt/a", path("ytdlpLong"), join(dir, "missing"));
+
+    await expect(readAll(decoder)).rejects.toThrow(/^could not run ffmpeg: .*ENOENT/);
   });
 
   it("says when yt-dlp can't be run", async () => {
