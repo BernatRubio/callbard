@@ -193,7 +193,8 @@ describe("players", () => {
     expect(client.notices.at(-1)).toEqual({ roomId: ROOM_A, body: "Something went wrong: yt-dlp is not installed" });
   });
 
-  it.each(["leave", "ban"])("stops a room's player on %s and uses a new one for the next command", async (membership) => {
+  it.each(["leave", "ban"])("stops a room's player on %s and keeps it for the next command", async (membership) => {
+    // The Player's call connection makes a later join wait until the call it left has left.
     const { players, receive, myMembership } = setup();
     receive("!np", { room: ROOM_A });
     receive("!np", { room: ROOM_B });
@@ -204,9 +205,8 @@ describe("players", () => {
 
     receive("!queue", { room: ROOM_A });
     await vi.advanceTimersByTimeAsync(0);
-    expect(players).toHaveLength(3);
-    expect(players[2]!.room.roomId).toBe(ROOM_A);
-    expect(players[2]!.ran.map((r) => r.command.name)).toEqual(["queue"]);
+    expect(players).toHaveLength(2);
+    expect(players[0]!.ran.map((r) => r.command.name)).toEqual(["np", "queue"]);
   });
 
   it("stop() stops every room's player", async () => {

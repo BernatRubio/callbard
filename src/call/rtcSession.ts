@@ -62,6 +62,9 @@ export function openCallSession(client: MatrixClient, room: Room, log: Logger): 
  * new one for each join.
  */
 export class CallSession extends EventEmitter<{ members: []; error: [unknown] }> implements SingleUseCall {
+  /** While joining: fails the join, because the membership broke. */
+  private breakJoin: ((err: unknown) => void) | undefined;
+
   constructor(private readonly deps: CallSessionDeps) {
     super();
   }
@@ -75,6 +78,15 @@ export class CallSession extends EventEmitter<{ members: []; error: [unknown] }>
 
   async join(): Promise<void> {
     const { client, room, session, publisher, log } = this.deps;
+    const broken = Promise.withResolvers<never>();
+    broken.promise.catch(() => {});
+    this.breakJoin = broken.reject;
+    let step: Promise<unknown> = Promise.resolve();
+    /** Waits for a step of the join, unless the membership breaks first. */
+    const unlessBroken = <T>(promise: Promise<T>): Promise<T> => {
+      step = promise;
+      return Promise.race([promise, broken.promise]);
+    };
     try {
       const userId = client.getSafeUserId();
       const deviceId = client.getDeviceId()!;
@@ -96,14 +108,19 @@ export class CallSession extends EventEmitter<{ members: []; error: [unknown] }>
         { manageMediaKeys: true, membershipEventExpiryMs: MEMBERSHIP_EXPIRY_MS },
       );
 
-      await publisher.connect({ serviceUrl, roomId: room.roomId, deviceId, openIdToken: await client.getOpenIdToken() });
+      const openIdToken = await unlessBroken(client.getOpenIdToken());
+      await unlessBroken(publisher.connect({ serviceUrl, roomId: room.roomId, deviceId, openIdToken }));
       // The session keeps the media keys that arrived while we connected: replay them, then follow new ones.
       session.on(MatrixRTCSessionEvent.EncryptionKeyChanged, this.onKey);
       session.reemitEncryptionKeys();
-      await publisher.publish();
+      await unlessBroken(publisher.publish());
     } catch (err) {
+      // A step cut short by a broken membership may still be connecting: let it finish, so leaving releases it.
+      await step.catch(() => {});
       await this.leave();
       throw err;
+    } finally {
+      this.breakJoin = undefined;
     }
   }
 
@@ -134,5 +151,8 @@ export class CallSession extends EventEmitter<{ members: []; error: [unknown] }>
     this.emit("members");
   };
 
-  private readonly onManagerError = (err: unknown) => this.emit("error", err);
+  private readonly onManagerError = (err: unknown) => {
+    if (this.breakJoin) this.breakJoin(err);
+    else this.emit("error", err);
+  };
 }

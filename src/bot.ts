@@ -25,6 +25,10 @@ const LATE_KEY_TIMEOUT_MS = 10_000;
 
 /** Turns room messages into commands for each room's Player, and sends its replies and announcements. */
 export class MusicBot {
+  /**
+   * Each room's Player, kept for as long as the bot runs, even after the bot leaves the room. Its call
+   * connection then makes the next join wait until the call it left has left.
+   */
   private readonly players = new Map<string, ReturnType<PlayerFactory>>();
   private readonly startedAt = Date.now();
 
@@ -59,9 +63,7 @@ export class MusicBot {
 
   private readonly onMyMembership = (room: Room, membership: string) => {
     if (membership === KnownMembership.Leave || membership === KnownMembership.Ban) {
-      const player = this.players.get(room.roomId);
-      this.players.delete(room.roomId);
-      void player?.stop();
+      void this.players.get(room.roomId)?.stop();
     }
   };
 
