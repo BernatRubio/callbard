@@ -45,7 +45,7 @@ async function shutdown(signal: string): Promise<void> {
   if (stopping) return;
   stopping = true;
   log.info({ signal }, "shutting down");
-  // Leave calls and log out within systemd's stop timeout, then exit regardless.
+  // Leave calls and save the device's keys within systemd's stop timeout, then exit regardless.
   setTimeout(() => process.exit(1), 20_000).unref();
   await bot.stop();
   await matrix.shutdown();

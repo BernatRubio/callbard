@@ -9,7 +9,7 @@ The Matrix account the bot logs in as, created by whoever runs the bot.
 _Avoid_: bot user, bot identity
 
 **Device**:
-One login session of the bot account, with its own encryption keys. The bot uses a new device every time it starts.
+One login session of the bot account, with its own encryption keys. The bot keeps the same device across restarts, until it is forgotten.
 _Avoid_: session (overloaded), client
 
 **Call**:

@@ -164,10 +164,10 @@ sudo systemctl restart callbard
 ## How it works
 
 - **Matrix:** matrix-js-sdk with its Rust crypto.
-  - In Node the crypto store lives only in memory, so the bot logs in as a **new device on every start**.
-  - It logs the previous device out using the access token saved in `data/state.json`.
-  - It cross-signs the new device with keys loaded from secret storage using the recovery key, so Element treats it as verified.
-  - It loads the key backup's key from secret storage too. Until senders' clients notice the restart, they encrypt for the previous device, and the bot fetches those room keys from the account's key backup. If the account has no key backup, the bot creates one.
+  - The bot **keeps the same device across restarts**. Its crypto store lives in memory and is saved to `data/crypto-store` after every sync and on shutdown, with the device's access token in `data/state.json`. Senders' clients therefore never have to discover a new device after a restart, which can take them minutes.
+  - On the first start, or when the saved device can't be used, it logs in as a new device and cross-signs it with keys loaded from secret storage using the recovery key, so Element treats it as verified.
+  - It loads the key backup's key from secret storage too, so it can fetch room keys it missed from the account's key backup. If the account has no key backup, the bot creates one.
+  - It ignores commands sent while it was stopped.
 - **Call:** the bot joins with matrix-js-sdk's `MatrixRTCSession` in Element Call's compatibility mode. It announces itself with an `org.matrix.msc3401.call.member` state event, and media keys are exchanged as encrypted to-device messages.
 - **LiveKit:**
   - It gets a LiveKit token from the homeserver's token service (`/sfu/get`).
@@ -180,7 +180,8 @@ sudo systemctl restart callbard
 
 ## Troubleshooting
 
-- **The bot doesn't reply in an encrypted room, and its log says `could not decrypt a message`.** Each start creates a new device, and senders' clients keep encrypting for the old one until they notice. The bot reads those messages with keys from the account's key backup. If its log says `can't use the key backup`, it can't: send the command again, since clients pick up the new device within a few seconds.
+- **The bot doesn't reply in an encrypted room, and its log says `could not decrypt a message`.** The sender's client didn't share the message's key with the bot's device. This happens when the bot has a new device (on its first start, or after `pnpm forget-device`) and the sender's client hasn't noticed it yet, which can take a few minutes. Send the command again a little later.
+- **Start over with a new device**, for example after copying `data/` to another machine while the old one still runs: stop the bot, run `pnpm forget-device` (with Docker: `docker compose run --rm callbard dist/forgetDevice.js`), and start it again. That logs the device out and deletes `data/state.json` and `data/crypto-store`; the recovery key stays. Never run two bots with the same `data/` at once.
 - **"already has encryption set up … no recovery key"**: set `MATRIX_RECOVERY_KEY`. If the key is lost, reset encryption for the bot account in Element (Settings → Encryption) and use the new key.
 - **Can't join the call (state event forbidden).** In older rooms, sending `org.matrix.msc3401.call.member` can need moderator power. Lower that event's required power level, or create the room with a recent Element.
 - **YouTube errors** ("Sign in to confirm…", missing formats): update yt-dlp. With Docker, `docker compose restart` (it updates on start); with systemd, `sudo /usr/local/bin/yt-dlp -U`. YouTube changes often, and old yt-dlp versions break.

@@ -1,5 +1,7 @@
 # A new device on every start, verified from secret storage
 
+Superseded by ADR-0005: senders' clients took minutes, not seconds, to notice a new device.
+
 matrix-js-sdk's Rust crypto has no persistent store in Node; IndexedDB doesn't exist there. So the bot logs in with its password as a new device on every start, as the SDK README recommends. The homeserver must therefore allow `m.login.password`; MAS-based servers like matrix.org do, through their compatibility layer. Four things keep that workable:
 
 1. **No device pile-up.** The bot saves its access token in `data/state.json` and logs that device out on the next start. We use `POST /logout` because it works on every homeserver without extra auth. `DELETE /devices` needs user-interactive auth, and homeservers using the Matrix Authentication Service (MAS), such as matrix.org, don't allow it through the client API at all.

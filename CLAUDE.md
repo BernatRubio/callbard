@@ -19,7 +19,7 @@ callbard is an open-source Matrix bot that joins a room's call (Element Call / M
 ## Verifying changes
 
 `pnpm test`, `pnpm typecheck` and `pnpm lint` must pass. Unit tests can't prove that Element can decrypt and play the audio. After touching `src/call/` or upgrading `matrix-js-sdk` or `@livekit/rtc-node`, ask the user to:
-1. run `pnpm build && pnpm spike '<room id>'` with a call open in Element;
+1. stop the bot, then run `pnpm build && pnpm spike '<room id>'` with a call open in Element;
 2. confirm they hear the tone.
 
 After touching the `Dockerfile`, `docker/` or anything the image copies in, and always before tagging a release with image changes:
@@ -36,7 +36,7 @@ After touching the `Dockerfile`, `docker/` or anything the image copies in, and 
   - The key-provider options in `ELEMENT_CALL_KEY_PROVIDER_OPTIONS` must keep matching Element Call's, or listeners hear nothing.
 - **Give every audio frame its own `ArrayBuffer`** (byteOffset 0). rtc-node misreads views into a larger buffer.
 - **TypeScript is held at ~6.0** because typescript-eslint doesn't support 7 yet.
-- **The bot is a new device on every start** (ADR-0003). `data/state.json` (an access token) and `data/recovery-key.txt` are secrets: keep them out of logs, commits and replies.
+- **The bot keeps its device across restarts** (ADR-0005): its Rust crypto store lives in `fake-indexeddb` and `StateStore` saves it to `data/crypto-store`. `data/state.json` (an access token), `data/crypto-store` (the device's keys) and `data/recovery-key.txt` are secrets: keep them out of logs, commits and replies. The bot and `pnpm spike` share the device, so never run them at the same time.
 - **yt-dlp needs `--js-runtimes node`** for YouTube. When resolving or streaming breaks, update yt-dlp before changing code.
 
 ## Agent skills

@@ -84,13 +84,13 @@ function setup() {
   let ids = 0;
 
   /** A new encrypted message arrives in a sync. */
-  const receive = (body: string, { room = ROOM_A, keyArrived = true } = {}) => {
+  const receive = (body: string, { room = ROOM_A, keyArrived = true, sentAt = Date.now() } = {}) => {
     const event = new MatrixEvent({
       type: "m.room.encrypted",
       event_id: `$${++ids}`,
       room_id: room,
       sender: "@u:hs",
-      origin_server_ts: Date.now(),
+      origin_server_ts: sentAt,
       content: { algorithm: "m.megolm.v1.aes-sha2", sender_key: "k", session_id: "s", ciphertext: "c" },
     });
     crypto.messages.set(event.getId()!, { roomId: room, body });
@@ -193,6 +193,14 @@ describe("rooms", () => {
     membershipChanges(membership);
     await settle();
     expect(calls()[0]!.left).toBe(true);
+  });
+
+  it("ignores commands sent before it started, such as while it was stopped", async () => {
+    const { receive, notices, calls } = setup();
+    receive("!play a", { sentAt: Date.now() - 60_000 });
+    await settle();
+    expect(notices()).toEqual([]);
+    expect(calls()).toEqual([]);
   });
 
   it("says when a command went wrong", async () => {

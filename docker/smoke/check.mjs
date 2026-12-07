@@ -5,7 +5,9 @@
 //
 // It needs network access (for the TLS check), but no Matrix account.
 import { spawn, execFileSync } from "node:child_process";
-import { createReadStream, writeFileSync, rmSync } from "node:fs";
+import { createReadStream, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { createRequire } from "node:module";
 import console from "node:console";
 import process from "node:process";
@@ -55,6 +57,41 @@ await check("matrix crypto WASM initialises", async () => {
   const require = createRequire(import.meta.resolve("matrix-js-sdk"));
   const wasm = await import(require.resolve("@matrix-org/matrix-sdk-crypto-wasm"));
   await wasm.initAsync();
+});
+
+// The bot keeps its device across restarts (ADR-0005): its crypto store lives
+// in fake-indexeddb and is saved to the data directory. Save it, start over
+// with an empty IndexedDB, load it, and check the device has the same keys.
+await check("device keys survive a restart", async () => {
+  await import("fake-indexeddb/auto");
+  const { IDBFactory } = await import("fake-indexeddb");
+  const { createClient } = await import("matrix-js-sdk");
+  const { logger } = await import("matrix-js-sdk/lib/logger.js");
+  const { CRYPTO_STORE_PREFIX, StateStore } = await import("../dist/matrix/state.js");
+  logger.setLevel("silent");
+  // The SDK reports its failed requests to the unreachable homeserver on the console.
+  const sdkConsole = globalThis.console;
+  const quiet = () => {};
+  globalThis.console = { ...sdkConsole, log: quiet, info: quiet, warn: quiet, error: quiet, debug: quiet };
+  const dir = mkdtempSync(join(tmpdir(), "callbard-smoke-"));
+  const identityKey = async () => {
+    const client = createClient({ baseUrl: "http://127.0.0.1:9", userId: "@smoke:example.org", deviceId: "SMOKE", accessToken: "x" });
+    await client.initRustCrypto({ useIndexedDB: true, cryptoDatabasePrefix: CRYPTO_STORE_PREFIX });
+    const key = (await client.getCrypto().getOwnDeviceKeys()).curve25519;
+    client.stopClient();
+    return key;
+  };
+  try {
+    const before = await identityKey();
+    await new StateStore(dir).saveCryptoStore("SMOKE");
+    globalThis.indexedDB = new IDBFactory();
+    if (!(await new StateStore(dir).restoreCryptoStore("SMOKE"))) throw new Error("nothing was saved");
+    const after = await identityKey();
+    if (after !== before) throw new Error("the device came back with different keys");
+  } finally {
+    globalThis.console = sdkConsole;
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 // rtc-node's native library verifies TLS with the system's root certificates

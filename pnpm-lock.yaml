@@ -191,6 +191,9 @@ importers:
       '@livekit/rtc-node':
         specifier: 1.2.3
         version: 1.2.3(patch_hash=52e098daee10fa86db91ef4c09145664cf717918dcbfa89418725d40b7c76a10)
+      fake-indexeddb:
+        specifier: ^6.2.9
+        version: 6.2.9
       matrix-js-sdk:
         specifier: ^45.2.0
         version: 45.2.0
@@ -877,6 +880,10 @@ packages:
   expect-type@1.4.0:
     resolution: {integrity: sha512-KfYbmpRm0VbLjEvVa9yGwCi9GI34xvi7A/HXYWQO65CSD2u3MczUJSuwXKFIxlGsgBQizV9q5J9NHj4VG0n+pA==}
     engines: {node: '>=12.0.0'}
+
+  fake-indexeddb@6.2.9:
+    resolution: {integrity: sha512-riYRHgdGy2MzV5yqahreP5RmPUFNSQqQvJo1NfJri+p3OjBE9x1wF4xx1Ibvr47AZEjHOsBUVSLl5ihaGkmEWg==}
+    engines: {node: '>=18'}
 
   fast-copy@4.3.4:
     resolution: {integrity: sha512-o+7Dj5GG97OeQdPAVAo9EQE3O8YmRqUjCg0iqk9P2xH3IXI7rQPRyanWdoqK1QIzGje1oKF+kQudEStF93atyw==}
@@ -1969,6 +1976,8 @@ snapshots:
   events@3.3.0: {}
 
   expect-type@1.4.0: {}
+
+  fake-indexeddb@6.2.9: {}
 
   fast-copy@4.3.4: {}
 
