@@ -49,6 +49,15 @@ export class Player {
 
   private call: CallConnection | undefined;
   private joining: Promise<void> | undefined;
+  /**
+   * Settles once every call this player opened has left. A new call waits for it: matrix-js-sdk keeps one
+   * MatrixRTC session per room, so a call still leaving would end the new call's membership.
+   */
+  private leaving: Promise<void> = Promise.resolve();
+  /** Aborted by stop(), so that commands still starting give up; see unlessStopped(). */
+  private stopController = new AbortController();
+  /** Commands still starting: looking up songs or joining the call. */
+  private starting = 0;
   private looping = false;
   /** Set while paused; resolving it lets the pump go on. */
   private paused: PromiseWithResolvers<void> | undefined;
@@ -65,19 +74,24 @@ export class Player {
   async run(command: Command, sender: string): Promise<string | undefined> {
     switch (command.name) {
       case "play":
-        return this.play(command.query, sender);
+        return this.unlessStopped((stopped) => this.play(command.query, sender, stopped));
       case "join":
-        if (this.inCall) return "I'm already in the call.";
-        await this.join();
-        return "Joined the call. Use !play to start the music.";
+        if (this.call) return "I'm already in the call.";
+        return this.unlessStopped(async () => {
+          await this.join();
+          return "Joined the call. Use !play to start the music.";
+        });
       case "skip": {
         const skipped = this.skip();
         return skipped ? `Skipped ${skipped.title}.` : "Nothing is playing.";
       }
-      case "stop":
-        if (!this.inCall) return "I'm not in the call.";
+      case "stop": {
+        const inCall = this.call !== undefined || this.joining !== undefined;
+        const starting = this.starting > 0;
         await this.stop();
-        return "Stopped and left the call.";
+        if (inCall) return "Stopped and left the call.";
+        return starting ? "Stopped." : "I'm not in the call.";
+      }
       case "pause":
         return this.pause() ? "Paused." : "Nothing is playing.";
       case "resume":
@@ -107,15 +121,16 @@ export class Player {
     }
   }
 
-  /** Stops playback, clears the queue and leaves the call. */
+  /** Stops playback, clears the queue and leaves the call, cancelling commands that are still starting. */
   async stop(): Promise<void> {
-    this.queue.reset();
-    this.endTrack();
-    this.dropPrefetch();
-    this.clearIdleTimer();
-    const call = this.call;
-    this.call = undefined;
-    await call?.leave();
+    this.stopController.abort();
+    this.stopController = new AbortController();
+    const joining = this.joining;
+    this.joining = undefined;
+    // A join under way sees the abort and leaves its call once it has joined.
+    if (joining) this.addLeave(joining);
+    this.leaveCall();
+    await this.leaving;
   }
 
   private get state(): "idle" | "playing" | "paused" {
@@ -123,16 +138,36 @@ export class Player {
     return this.paused ? "paused" : "playing";
   }
 
-  private get inCall(): boolean {
-    return this.call !== undefined;
+  /**
+   * Runs a command that takes a while to start. A !stop sent meanwhile wins over it: the command then gives
+   * up without a reply, even if it failed, and the !stop's reply says what happened.
+   */
+  private async unlessStopped(
+    start: (stopped: AbortSignal) => Promise<string | undefined>,
+  ): Promise<string | undefined> {
+    const stopped = this.stopController.signal;
+    this.starting++;
+    try {
+      const reply = await start(stopped);
+      return stopped.aborted ? undefined : reply;
+    } catch (err) {
+      if (stopped.aborted) return undefined;
+      throw err;
+    } finally {
+      this.starting--;
+    }
   }
 
   /** Resolves a !play query and queues its tracks, joining the call if needed. */
-  private async play(query: string, requestedBy: string): Promise<string | undefined> {
+  private async play(query: string, requestedBy: string, stopped: AbortSignal): Promise<string | undefined> {
     const resolved = await this.deps.resolveTracks(query);
+    if (stopped.aborted) return undefined;
     if (resolved.length === 0) return `No results for "${query}".`;
+    await this.join();
+    if (stopped.aborted) return undefined;
     const tracks = resolved.map((t) => ({ ...t, requestedBy }));
-    const position = await this.enqueue(tracks);
+    const position = this.queue.add(tracks);
+    if (!this.looping) void this.runLoop();
     if (tracks.length > 1) return `Queued ${tracks.length} songs.`;
     // If it started right away, the "Now playing" announcement says it all.
     return this.queue.current === tracks[0] ? undefined : `Queued ${describeTrack(tracks[0]!)} at position ${position}.`;
@@ -141,11 +176,18 @@ export class Player {
   /** Joins the room's call if not already in it. */
   private async join(): Promise<void> {
     if (this.call) return;
-    this.joining ??= this.openAndJoin().finally(() => (this.joining = undefined));
+    if (!this.joining) {
+      const joining = this.openAndJoin(this.stopController.signal).finally(() => {
+        if (this.joining === joining) this.joining = undefined;
+      });
+      this.joining = joining;
+    }
     await this.joining;
   }
 
-  private async openAndJoin(): Promise<void> {
+  private async openAndJoin(stopped: AbortSignal): Promise<void> {
+    await this.leaving;
+    if (stopped.aborted) return;
     const call = this.deps.openCall();
     call.on("members", () => {
       if (this.call === call) this.updateIdleTimer();
@@ -154,19 +196,30 @@ export class Player {
       if (this.call !== call) return;
       this.deps.log.error({ err }, "call failed");
       this.deps.announce("Lost the connection to the call.");
-      void this.stop();
+      this.leaveCall();
     });
     await call.join();
+    if (stopped.aborted) {
+      await call.leave();
+      return;
+    }
     this.call = call;
     this.updateIdleTimer();
   }
 
-  /** Adds tracks, joins the call and starts playing if idle. Returns the queue position of the first track. */
-  private async enqueue(tracks: readonly Track[]): Promise<number> {
-    await this.join();
-    const position = this.queue.add(tracks);
-    if (!this.looping) void this.runLoop();
-    return position;
+  /** Clears the queue and leaves the call, if in one. `leaving` settles once it has left. */
+  private leaveCall(): void {
+    this.queue.reset();
+    this.endTrack();
+    this.dropPrefetch();
+    this.clearIdleTimer();
+    const call = this.call;
+    this.call = undefined;
+    if (call) this.addLeave(call.leave());
+  }
+
+  private addLeave(left: Promise<unknown>): void {
+    this.leaving = Promise.allSettled([this.leaving, left]).then(() => undefined);
   }
 
   private skip(): Track | undefined {
@@ -297,7 +350,7 @@ export class Player {
         this.idleTimer = undefined;
         const reason = this.call?.otherMemberCount() === 0 ? "nobody else is in the call" : "nothing is playing";
         this.deps.announce(`Leaving the call because ${reason}.`);
-        void this.stop();
+        this.leaveCall();
       }, this.deps.idleTimeoutMs);
       this.idleTimer.unref();
     }
