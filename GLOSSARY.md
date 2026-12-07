@@ -20,6 +20,10 @@ _Avoid_: voice channel, VC, group call, conference
 A device's published claim that it is in a room's call. Other clients use it to show who is in the call and who to send media keys to.
 _Avoid_: call member event, participant (fine for LiveKit only)
 
+**Call connection**:
+The bot's presence in a room's call. The bot joins and leaves it as often as needed, one call at a time: it joins again only once the previous call has left.
+_Avoid_: call (that is the room's, shared by everyone in it)
+
 **Media key**:
 A per-device secret that encrypts that device's call audio. It is shared only with other devices in the call.
 _Avoid_: room key (that encrypts chat messages), call key, E2EE key
