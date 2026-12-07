@@ -2,6 +2,7 @@ import {
   ClientEvent,
   createClient,
   MatrixError,
+  Method,
   SyncState,
   type AuthDict,
   type MatrixClient,
@@ -22,7 +23,8 @@ export interface BotClient {
  *
  * matrix-js-sdk's Rust crypto has no persistent store in Node, so every run is a new device with
  * new keys. The previous run's device is logged out first so they don't pile up, and the new device
- * is cross-signed with keys loaded from secret storage so Element treats it as verified.
+ * is cross-signed with keys loaded from secret storage so Element treats it as verified. It also
+ * loads the key backup's key, to read messages encrypted for the previous device.
  */
 export async function startBotClient(cfg: Config, log: Logger): Promise<BotClient> {
   const store = new StateStore(cfg.dataDir);
@@ -53,6 +55,7 @@ export async function startBotClient(cfg: Config, log: Logger): Promise<BotClien
   });
   await client.initRustCrypto({ useIndexedDB: false });
   await setUpCrossSigning(client, cfg, store, (key) => (secretStorageKey = key), log);
+  await setUpKeyBackup(client, log);
 
   await startSync(client);
   log.info("initial sync complete");
@@ -141,6 +144,42 @@ async function setUpCrossSigning(
     "Generated a recovery key for the bot account and saved it. Back it up somewhere safe; " +
       "you need it if the data directory is lost.",
   );
+}
+
+/**
+ * Senders' clients keep encrypting for the previous device until they notice the restart, so the
+ * first messages after it use room keys only the previous device received. Its copies are in the
+ * account's key backup, and the SDK fetches them from there once this device has the backup's key
+ * from secret storage. Creates the backup if the account has none.
+ */
+async function setUpKeyBackup(client: MatrixClient, log: Logger): Promise<void> {
+  const crypto = client.getCrypto()!;
+  try {
+    if (await hasKeyBackup(client)) {
+      await crypto.loadSessionBackupPrivateKeyFromSecretStorage();
+      await crypto.checkKeyBackupAndEnable();
+    } else {
+      await crypto.resetKeyBackup(); // also saves the backup's key to secret storage
+      log.info("created a key backup");
+    }
+  } catch (err) {
+    log.warn({ err }, "can't use the key backup; the first commands after a restart may be ignored");
+  }
+}
+
+/**
+ * Asks the server whether the account has a key backup. getKeyBackupInfo() returns null both for no
+ * backup and for a failed request, and resetKeyBackup() deletes existing backups, so it must not run
+ * after a mere network error.
+ */
+async function hasKeyBackup(client: MatrixClient): Promise<boolean> {
+  try {
+    await client.http.authedRequest(Method.Get, "/room_keys/version");
+    return true;
+  } catch (err) {
+    if (err instanceof MatrixError && err.errcode === "M_NOT_FOUND") return false;
+    throw err;
+  }
 }
 
 async function assertRecoveryKeyMatches(client: MatrixClient, key: Uint8Array<ArrayBuffer>): Promise<void> {

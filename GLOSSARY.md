@@ -25,8 +25,12 @@ A per-device secret that encrypts that device's call audio. It is shared only wi
 _Avoid_: room key (that encrypts chat messages), call key, E2EE key
 
 **Recovery key**:
-The secret that unlocks the bot account's secret storage, from which each new device loads the account's signing keys to become verified.
+The secret that unlocks the bot account's secret storage. From there each new device loads the account's signing keys, to become verified, and the key backup's key.
 _Avoid_: security key, passphrase, backup key
+
+**Key backup**:
+The account's encrypted copy, on the homeserver, of the room keys its devices have received. A new device uses it to read messages that senders' clients encrypted for the previous one.
+_Avoid_: key storage (Element's name in its settings), online backup, secure backup
 
 **Allowed inviter**:
 A Matrix user on the allowlist whose invites the bot accepts. Anyone in a room the bot has joined can use commands.
