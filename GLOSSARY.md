@@ -38,6 +38,14 @@ _Avoid_: admin, owner, operator
 A chat message starting with `!` that the bot acts on, such as `!play` or `!skip`.
 _Avoid_: slash command, instruction
 
+**Reply**:
+The bot's answer to a command, in the room the command came from.
+_Avoid_: response
+
+**Announcement**:
+A message the bot sends on its own, not in answer to a command, such as "Now playing" or "Leaving the call".
+_Avoid_: notice (every message the bot sends is a Matrix notice), notification
+
 **Track**:
 One playable YouTube video. Say "song" in user-facing text.
 _Avoid_: video, item, entry
