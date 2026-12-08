@@ -41,6 +41,7 @@ After touching the `Dockerfile`, `docker/` or anything the image copies in, and 
 - **TypeScript is held at ~6.0** because typescript-eslint doesn't support 7 yet.
 - **The bot is a new device on every start** (ADR-0003). `data/state.json` (an access token) and `data/recovery-key.txt` are secrets: keep them out of logs, commits and replies.
 - **yt-dlp needs `--js-runtimes node`** for YouTube. When resolving or streaming breaks, update yt-dlp before changing code.
+- **Kill yt-dlp's process group, not its pid.** The standalone yt-dlp (in the image and the README's install) is a PyInstaller bootloader that runs Python in a child. A child left running keeps the pipe open, so the decoder doesn't end, `!skip`/`!stop` do nothing and later `!play`s only queue. `startDecoder` spawns it `detached` and kills `-pid`.
 
 ## Agent skills
 
