@@ -70,9 +70,23 @@ export interface Decoder {
 
 /** Runs `yt-dlp … -o - | ffmpeg … pipe:1` for one track. */
 export function startDecoder(url: string, ytdlpPath: string, ffmpegPath: string): Decoder {
-  const ytdlp = spawn(ytdlpPath, buildStreamArgs(url), { stdio: ["ignore", "pipe", "pipe"] });
+  // yt-dlp leads its own process group, so killing the group kills its children too. The standalone
+  // yt-dlp is a PyInstaller bootloader that runs Python in a child, and yt-dlp starts a JS runtime for
+  // YouTube's player challenges. Killing only yt-dlp's pid would leave a child running and holding its
+  // output open, so yt-dlp would never close.
+  const ytdlp = spawn(ytdlpPath, buildStreamArgs(url), { stdio: ["ignore", "pipe", "pipe"], detached: true });
   const ffmpeg = spawn(ffmpegPath, FFMPEG_ARGS);
-  let stopped = false;
+  const stopped = Promise.withResolvers<void>();
+  let isStopped = false;
+
+  const killYtdlp = () => {
+    if (ytdlp.pid === undefined) return; // it never started
+    try {
+      process.kill(-ytdlp.pid, "SIGKILL");
+    } catch {
+      // The whole group has exited already.
+    }
+  };
 
   ytdlp.stdout.pipe(ffmpeg.stdin);
   // ffmpeg exiting first (or being killed) makes the pipe error; the exit codes tell the real story.
@@ -84,7 +98,7 @@ export function startDecoder(url: string, ytdlpPath: string, ffmpegPath: string)
   const cutYtdlp = () => {
     if (ytdlp.exitCode !== null || ytdlp.signalCode !== null) return;
     ytdlpCut = true;
-    ytdlp.kill("SIGKILL");
+    killYtdlp();
   };
   ffmpeg.once("close", cutYtdlp);
   ffmpeg.once("error", cutYtdlp);
@@ -92,23 +106,26 @@ export function startDecoder(url: string, ytdlpPath: string, ffmpegPath: string)
   const ytdlpErr = tailOf(ytdlp);
   const ffmpegErr = tailOf(ffmpeg);
 
-  const finished = Promise.all([exitOf(ytdlp), exitOf(ffmpeg)]).then(([y, f]) => {
-    if (stopped) return;
+  const exited = Promise.all([exitOf(ytdlp), exitOf(ffmpeg)]).then(([y, f]) => {
+    if (isStopped) return;
     if (y.error) throw new Error(`could not run yt-dlp: ${y.error.message}`);
     if (f.error) throw new Error(`could not run ffmpeg: ${f.error.message}`);
     const ytdlpKilledByUs = ytdlpCut && y.signal === "SIGKILL";
     if (y.code !== 0 && !ytdlpKilledByUs) throw new Error(`yt-dlp failed: ${lastErrorLine(ytdlpErr()) || `exit code ${y.code}`}`);
     if (f.code !== 0) throw new Error(`ffmpeg failed: ${lastErrorLine(ffmpegErr()) || `exit code ${f.code}`}`);
   });
+  // Once stopped, the frames end without waiting for the processes to exit.
+  const finished = Promise.race([exited, stopped.promise]);
   // A failure is reported through `frames`; a decoder that is never read must not reject unhandled.
   finished.catch(() => {});
 
   return {
     frames: readFrames(ffmpeg.stdout, finished),
     stop() {
-      if (stopped) return;
-      stopped = true;
-      ytdlp.kill("SIGKILL");
+      if (isStopped) return;
+      isStopped = true;
+      stopped.resolve();
+      killYtdlp();
       ffmpeg.kill("SIGKILL");
     },
   };
