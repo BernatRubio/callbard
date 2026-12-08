@@ -1,7 +1,7 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { applyGain, CHANNELS, SAMPLES_PER_CHANNEL, startDecoder, toFrames, type Decoder } from "./pipeline.js";
 
 const FRAME_SAMPLES = SAMPLES_PER_CHANNEL * CHANNELS;
@@ -59,6 +59,11 @@ describe("startDecoder", () => {
     ytdlpLong: "sleep 0.2; head -c 2000000 /dev/zero",
     /** Never sends anything. */
     ytdlpStuck: "exec sleep 30",
+    /**
+     * Never sends anything, from a child process that holds its output open, as the standalone yt-dlp
+     * does: it is a PyInstaller bootloader running Python in a child. Records the child's pid.
+     */
+    ytdlpWithChild: 'sleep 30 & echo $! > "$(dirname "$0")/child.pid"; wait',
     /** Passes the audio through unchanged. */
     ffmpeg: "exec cat",
     /** Fails without reading its input, as when it has no decoder for the format. */
@@ -128,6 +133,46 @@ describe("startDecoder", () => {
     decoder.stop();
 
     await expect(frames).resolves.toEqual([]);
+  });
+
+  describe("when yt-dlp runs in a child process", () => {
+    async function childPid(): Promise<number> {
+      for (;;) {
+        const text = await readFile(join(dir, "child.pid"), "utf8").catch(() => "");
+        if (text.trim()) return Number(text);
+        await new Promise((r) => setTimeout(r, 10));
+      }
+    }
+
+    function isRunning(pid: number): boolean {
+      try {
+        process.kill(pid, 0);
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    beforeEach(() => rm(join(dir, "child.pid"), { force: true }));
+
+    it("ends quietly when stopped while the child is still running", async () => {
+      const decoder = startDecoder("https://yt/a", path("ytdlpWithChild"), path("ffmpeg"));
+      const frames = readAll(decoder);
+      await childPid();
+
+      decoder.stop();
+
+      await expect(frames).resolves.toEqual([]);
+    });
+
+    it("kills the child when stopped", async () => {
+      const decoder = startDecoder("https://yt/a", path("ytdlpWithChild"), path("ffmpeg"));
+      const pid = await childPid();
+
+      decoder.stop();
+
+      await expect.poll(() => isRunning(pid)).toBe(false);
+    });
   });
 
   it("doesn't reject when it fails without being read", async () => {
