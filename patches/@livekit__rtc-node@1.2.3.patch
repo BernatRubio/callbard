@@ -1,5 +1,5 @@
 diff --git a/dist/e2ee.cjs b/dist/e2ee.cjs
-index fb5085c1d8ce733deda8d5169b2199a0b0a30d7a..062bcbb4f9e7d9f96e6498002cbd27080942fc8f 100644
+index fb5085c1d8ce733deda8d5169b2199a0b0a30d7a..cb4609dc29e04b1704e53b6acaeb4d22c5abf67c 100644
 --- a/dist/e2ee.cjs
 +++ b/dist/e2ee.cjs
 @@ -103,14 +103,16 @@ class KeyProvider {
@@ -21,11 +21,51 @@ index fb5085c1d8ce733deda8d5169b2199a0b0a30d7a..062bcbb4f9e7d9f96e6498002cbd2708
          })
        }
      });
+@@ -161,10 +163,12 @@ class KeyProvider {
+   }
+ }
+ class FrameCryptor {
+-  constructor(roomHandle, participantIdentity, keyIndex, enabled) {
++  // callbard patch: keep the track SID, which the native layer needs to find the cryptor but upstream drops.
++  constructor(roomHandle, participantIdentity, keyIndex, enabled, trackSid) {
+     this.roomHandle = BigInt(0);
+     this.roomHandle = roomHandle;
+     this.participantIdentity = participantIdentity;
++    this.trackSid = trackSid;
+     this.keyIndex = keyIndex;
+     this.enabled = enabled;
+   }
+@@ -176,6 +180,7 @@ class FrameCryptor {
+         case: "cryptorSetEnabled",
+         value: new import_rtc_ffi_bindings.FrameCryptorSetEnabledRequest({
+           participantIdentity: this.participantIdentity,
++          trackSid: this.trackSid,
+           enabled: this.enabled
+         })
+       }
+@@ -195,6 +200,7 @@ class FrameCryptor {
+         case: "cryptorSetKeyIndex",
+         value: new import_rtc_ffi_bindings.FrameCryptorSetKeyIndexRequest({
+           participantIdentity: this.participantIdentity,
++          trackSid: this.trackSid,
+           keyIndex: this.keyIndex
+         })
+       }
+@@ -254,7 +260,8 @@ class E2EEManager {
+         this.roomHandle,
+         cryptor.participantIdentity,
+         cryptor.keyIndex,
+-        cryptor.enabled
++        cryptor.enabled,
++        cryptor.trackSid
+       )
+     );
+     return frameCryptors;
 diff --git a/dist/e2ee.d.cts b/dist/e2ee.d.cts
-index 85a328bb319cfca0a4d7e1e474edde1350e6cb9b..665cadfc4b82772272eb820f8afb235c7c2f8eef 100644
+index 85a328bb319cfca0a4d7e1e474edde1350e6cb9b..4664e7fb8c62f3bf1c124a12aff78d43934a8610 100644
 --- a/dist/e2ee.d.cts
 +++ b/dist/e2ee.d.cts
-@@ -22,7 +22,7 @@ declare class KeyProvider {
+@@ -22,16 +22,17 @@ declare class KeyProvider {
      setSharedKey(sharedKey: Uint8Array, keyIndex: number): void;
      exportSharedKey(keyIndex: number): Uint8Array;
      ratchetSharedKey(keyIndex: number): Uint8Array;
@@ -34,11 +74,22 @@ index 85a328bb319cfca0a4d7e1e474edde1350e6cb9b..665cadfc4b82772272eb820f8afb235c
      exportKey(participantIdentity: string, keyIndex: number): Uint8Array;
      ratchetKey(participantIdentity: string, keyIndex: number): Uint8Array;
  }
+ declare class FrameCryptor {
+     private roomHandle;
+     participantIdentity: string;
++    trackSid: string;
+     keyIndex: number;
+     enabled: boolean;
+-    constructor(roomHandle: bigint, participantIdentity: string, keyIndex: number, enabled: boolean);
++    constructor(roomHandle: bigint, participantIdentity: string, keyIndex: number, enabled: boolean, trackSid: string);
+     setEnabled(enabled: boolean): void;
+     setKeyIndex(keyIndex: number): void;
+ }
 diff --git a/dist/e2ee.d.ts b/dist/e2ee.d.ts
-index e58549564739c00848dbdb7202e0db813a6169cb..d968e74f995a32c321bc1b03ff175562b381a9ba 100644
+index e58549564739c00848dbdb7202e0db813a6169cb..f9c6146b3071408e92fb2fe5d97a34dfd56a7a94 100644
 --- a/dist/e2ee.d.ts
 +++ b/dist/e2ee.d.ts
-@@ -21,7 +21,7 @@ export declare class KeyProvider {
+@@ -21,16 +21,17 @@ export declare class KeyProvider {
      setSharedKey(sharedKey: Uint8Array, keyIndex: number): void;
      exportSharedKey(keyIndex: number): Uint8Array;
      ratchetSharedKey(keyIndex: number): Uint8Array;
@@ -46,4 +97,15 @@ index e58549564739c00848dbdb7202e0db813a6169cb..d968e74f995a32c321bc1b03ff175562
 +    setKey(participantIdentity: string, keyIndex: number, key: Uint8Array): void;
      exportKey(participantIdentity: string, keyIndex: number): Uint8Array;
      ratchetKey(participantIdentity: string, keyIndex: number): Uint8Array;
+ }
+ export declare class FrameCryptor {
+     private roomHandle;
+     participantIdentity: string;
++    trackSid: string;
+     keyIndex: number;
+     enabled: boolean;
+-    constructor(roomHandle: bigint, participantIdentity: string, keyIndex: number, enabled: boolean);
++    constructor(roomHandle: bigint, participantIdentity: string, keyIndex: number, enabled: boolean, trackSid: string);
+     setEnabled(enabled: boolean): void;
+     setKeyIndex(keyIndex: number): void;
  }

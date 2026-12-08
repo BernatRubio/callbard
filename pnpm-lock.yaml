@@ -182,7 +182,7 @@ settings:
   excludeLinksFromLockfile: false
 
 patchedDependencies:
-  '@livekit/rtc-node@1.2.3': 52e098daee10fa86db91ef4c09145664cf717918dcbfa89418725d40b7c76a10
+  '@livekit/rtc-node@1.2.3': 4d21377ddf49a6ca0eb42cc7edae97f4b5c0d967d94fc57b6eeff28e08b391d6
 
 importers:
 
@@ -190,7 +190,7 @@ importers:
     dependencies:
       '@livekit/rtc-node':
         specifier: 1.2.3
-        version: 1.2.3(patch_hash=52e098daee10fa86db91ef4c09145664cf717918dcbfa89418725d40b7c76a10)
+        version: 1.2.3(patch_hash=4d21377ddf49a6ca0eb42cc7edae97f4b5c0d967d94fc57b6eeff28e08b391d6)
       matrix-js-sdk:
         specifier: ^45.2.0
         version: 45.2.0
@@ -1606,7 +1606,7 @@ snapshots:
       '@livekit/rtc-ffi-bindings-linux-x64-gnu': 0.15.0
       '@livekit/rtc-ffi-bindings-win32-x64-msvc': 0.15.0
 
-  '@livekit/rtc-node@1.2.3(patch_hash=52e098daee10fa86db91ef4c09145664cf717918dcbfa89418725d40b7c76a10)':
+  '@livekit/rtc-node@1.2.3(patch_hash=4d21377ddf49a6ca0eb42cc7edae97f4b5c0d967d94fc57b6eeff28e08b391d6)':
     dependencies:
       '@datastructures-js/deque': 1.0.8
       '@livekit/mutex': 1.1.1

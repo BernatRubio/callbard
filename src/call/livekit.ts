@@ -11,6 +11,7 @@ import {
 } from "@livekit/rtc-node";
 import { CHANNELS, SAMPLE_RATE, SAMPLES_PER_CHANNEL } from "../audio/pipeline.js";
 import type { Logger } from "../logger.js";
+import { MediaKeys, type MediaKeysPort } from "./mediaKeys.js";
 import type { Publisher, PublishTarget } from "./rtcSession.js";
 
 /**
@@ -70,11 +71,28 @@ export function toAudioFrame(samples: Int16Array): AudioFrame {
   return new AudioFrame(ownsBuffer ? samples : samples.slice(), SAMPLE_RATE, CHANNELS, SAMPLES_PER_CHANNEL);
 }
 
+/** Adapts a connected, end-to-end encrypted rtc-node room to what MediaKeys needs. */
+function rtcNodeMediaKeysPort(room: Room): MediaKeysPort {
+  // E2EEManager.keyProvider is private in the typings but is the only way to set per-participant keys.
+  const e2ee = room.e2eeManager;
+  const keyProvider = (e2ee as unknown as { keyProvider?: KeyProvider } | undefined)?.keyProvider;
+  const localIdentity = room.localParticipant?.identity;
+  if (!e2ee || !keyProvider) throw new Error("LiveKit room connected without end-to-end encryption");
+  if (!localIdentity) throw new Error("LiveKit room connected without a local participant");
+  return {
+    localIdentity,
+    // setKey takes the key bytes, and setKeyIndex finds its cryptor by track SID, only thanks to
+    // patches/@livekit__rtc-node@1.2.3.patch (ADR-0004).
+    setKey: (identity, index, key) => keyProvider.setKey(identity, index, key),
+    ourFrameCryptors: () => e2ee.frameCryptors().filter((c) => c.participantIdentity === localIdentity),
+  };
+}
+
 /** One encrypted LiveKit connection that publishes a single audio track. */
 export class LivekitPublisher implements Publisher {
   private readonly room = new Room();
   private readonly source = new AudioSource(SAMPLE_RATE, CHANNELS, SOURCE_QUEUE_MS);
-  private keyProvider: KeyProvider | undefined;
+  private keys: MediaKeys | undefined;
   private track: LocalAudioTrack | undefined;
 
   constructor(private readonly log: Logger) {}
@@ -86,17 +104,13 @@ export class LivekitPublisher implements Publisher {
       dynacast: false,
       encryption: { encryptionType: EncryptionType.GCM, keyProviderOptions: ELEMENT_CALL_KEY_PROVIDER_OPTIONS },
     });
-    // E2EEManager.keyProvider is private in the typings but is the only way to set per-participant keys.
-    this.keyProvider = (this.room.e2eeManager as unknown as { keyProvider?: KeyProvider } | undefined)?.keyProvider;
-    if (!this.keyProvider) throw new Error("LiveKit room connected without end-to-end encryption");
+    this.keys = new MediaKeys(rtcNodeMediaKeysPort(this.room), this.log);
     this.log.info({ room: this.room.name, identity: this.room.localParticipant?.identity }, "connected to LiveKit");
   }
 
-  /** Sets a call member's media key. Only valid once connected. */
+  /** Sets a call member's media key; our own newest key encrypts our audio. Only valid once connected. */
   setKey(identity: string, index: number, key: Uint8Array): void {
-    // setKey takes the key bytes thanks to patches/@livekit__rtc-node@1.2.3.patch (livekit/node-sdks#741).
-    this.keyProvider!.setKey(identity, index, key);
-    this.log.debug({ identity, index }, "media key set");
+    this.keys!.setKey(identity, index, key);
   }
 
   async publish(): Promise<void> {
@@ -110,6 +124,7 @@ export class LivekitPublisher implements Publisher {
         audioEncoding: { maxBitrate: 128_000n },
       }),
     );
+    this.keys!.trackPublished();
     this.log.info("audio track published");
   }
 

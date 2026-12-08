@@ -10,7 +10,7 @@ callbard is an open-source Matrix bot that joins a room's call (Element Call / M
 ## Layout
 
 - `src/player/`: commands and playback: parsing, replies, queue, pause, volume, idle timeout, prefetch. `Player.run(command, sender)` carries out a command and returns its reply. It's pure; the track lookup, the decoder and a way to open the room's call for one join are injected (`resolveTracks`, `Decoder`, `openCall`). The player joins and leaves through its own `RoomCall`, so player tests drive a real `RoomCall` over the fake call in `src/call/fakeCall.testing.ts`, through commands. Put new commands and playback behaviour here, test-first.
-- `src/call/`: `RoomCall` (`roomCall.ts`) is the player's call connection. It joins and leaves the room's call one call at a time, because a call still leaving would end the next call's membership. Each join opens a `SingleUseCall`, in production a `CallSession` (`rtcSession.ts`): MatrixRTC membership and media keys, plus the encrypted LiveKit publisher (`livekit.ts`). It takes the room's MatrixRTC session and a `Publisher` as dependencies, so its tests use fakes; `openCallSession` wires in the real ones.
+- `src/call/`: `RoomCall` (`roomCall.ts`) is the player's call connection. It joins and leaves the room's call one call at a time, because a call still leaving would end the next call's membership. Each join opens a `SingleUseCall`, in production a `CallSession` (`rtcSession.ts`): MatrixRTC membership and media keys, plus the encrypted LiveKit publisher (`livekit.ts`), whose media keys `MediaKeys` (`mediaKeys.ts`) handles behind a narrow port, so it's tested without rtc-node. It takes the room's MatrixRTC session and a `Publisher` as dependencies, so its tests use fakes; `openCallSession` wires in the real ones.
 - `src/matrix/`: login, encryption, invites. `src/bot.ts` turns room messages into commands for each room's `Player` and sends its replies and announcements.
 - `src/index.ts`: starts the bot and builds each room's `Player`, wiring in `openCallSession`, track lookup and decoder. `MusicBot` gets them through a `PlayerFactory`, so bot tests use a fake player.
 - `src/audio/`: `yt-dlp | ffmpeg` to 48 kHz stereo s16le, cut into 10 ms frames.
@@ -33,7 +33,9 @@ After touching the `Dockerfile`, `docker/` or anything the image copies in, and 
 - **matrix-js-sdk has no `exports` map.** Import submodules by file path, such as `matrix-js-sdk/lib/matrixrtc/index.js` and `matrix-js-sdk/lib/crypto-api/index.js`.
 - **`@livekit/rtc-node` is pinned and patched** (ADR-0004).
   - `KeyProvider.setKey(identity, index, key)` takes key bytes only because of `patches/@livekit__rtc-node@1.2.3.patch`.
+  - `FrameCryptor.setKeyIndex` works only because the same patch keeps the cryptor's track SID.
   - The provider is reached through the private `room.e2eeManager.keyProvider`.
+  - rtc-node's `setKey` doesn't switch which key the bot encrypts with. matrix-js-sdk rotates the bot's media key when members join or leave, so `MediaKeys` switches the bot's frame cryptors to its newest key. Otherwise anyone who joins after a rotation hears nothing.
   - rtc-node ignores a frame's `byteOffset`, so `toAudioFrame` in `livekit.ts` copies a frame that doesn't own its whole `ArrayBuffer`. Send audio through `LivekitPublisher.sendFrame`, not `AudioFrame` directly.
   - The key-provider options in `ELEMENT_CALL_KEY_PROVIDER_OPTIONS` must keep matching Element Call's, or listeners hear nothing.
 - **TypeScript is held at ~6.0** because typescript-eslint doesn't support 7 yet.
