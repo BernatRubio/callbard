@@ -43,10 +43,15 @@ updates:
       - dependency-name: "@types/node"
         update-types: [version-update:semver-major]
 
+  # The Dockerfile pins its base images by version and digest. One weekly PR
+  # bumps them all; CI's smoke test is enough to merge it (CLAUDE.md).
   - package-ecosystem: docker
     directory: /
     schedule:
       interval: weekly
+    groups:
+      base-images:
+        patterns: ["*"]
     ignore:
       # Stay on Node 24 (engines, CI). Node 25+ also drops corepack, which the build uses.
       - dependency-name: node

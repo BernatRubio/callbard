@@ -1,7 +1,9 @@
 # Debian (glibc), not Alpine: @livekit/rtc-node ships only glibc binaries.
 # Every stage is bookworm, so binaries built or copied here match the final
 # image's glibc.
-FROM node:24-bookworm-slim AS base
+# Base images are pinned by digest, so a commit always builds the same image.
+# Dependabot updates the pins weekly, and CI smoke-tests each update.
+FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS base
 RUN corepack enable
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -22,7 +24,7 @@ RUN pnpm install --frozen-lockfile --prod \
 # A minimal ffmpeg: only what decoding YouTube audio (WebM/Opus, M4A/AAC, and a
 # few fallbacks) from a pipe into raw PCM needs. Debian's ffmpeg package
 # brings ~400 MB of video, device and display libraries.
-FROM debian:bookworm-slim AS ffmpeg
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS ffmpeg
 ARG FFMPEG_VERSION=9.1
 ARG FFMPEG_SHA256=0ac7c9b9806b58eda00a528dcba316a2f33d291d949438900efa811d04b051bd
 RUN apt-get update \
@@ -48,7 +50,7 @@ RUN ./configure \
   && strip ffmpeg
 
 # Standalone yt-dlp (it bundles its own Python).
-FROM debian:bookworm-slim AS yt-dlp
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS yt-dlp
 ARG TARGETARCH
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl \
@@ -64,7 +66,7 @@ RUN mkdir /opt/yt-dlp \
 
 # Plain Debian plus the node binary: the node image's npm, yarn, corepack and
 # headers aren't needed at runtime.
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 RUN groupadd --gid 1000 node \
   && useradd --uid 1000 --gid node --shell /bin/sh --create-home node
 # rtc-node's native library connects to LiveKit with the system's root
