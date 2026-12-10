@@ -4,6 +4,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # Wait a week after a release before proposing it: a hijacked action or
+    # package is usually caught and pulled within days.
+    cooldown:
+      default-days: 7
     groups:
       actions:
         patterns: ["*"]
@@ -12,8 +16,22 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
+    # A dependency goes in the first group it matches. matrix-js-sdk is in none,
+    # so each of its updates gets a PR of its own: it changes the call path,
+    # which needs the spike test (CLAUDE.md, "Verifying changes").
     groups:
-      minor-and-patch:
+      # eslint, @eslint/js and typescript-eslint release majors together and
+      # each needs the others, so they move as one PR, majors included.
+      eslint:
+        patterns: ["eslint", "@eslint/*", "typescript-eslint"]
+      dev-dependencies:
+        dependency-type: development
+        update-types: [minor, patch]
+      runtime:
+        dependency-type: production
+        exclude-patterns: ["matrix-js-sdk"]
         update-types: [minor, patch]
     ignore:
       # Pinned and patched (docs/adr/0004-patch-rtc-node-setkey.md); upgrade by hand.
