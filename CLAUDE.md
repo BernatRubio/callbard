@@ -27,6 +27,8 @@ After touching the `Dockerfile`, `docker/` or anything the image copies in, and 
 1. `docker build -t callbard:dev . && docker/smoke-test.sh callbard:dev` must pass (CI runs it on amd64 and arm64 before pushing). Add a check to `docker/smoke/check.mjs` for anything new the image must provide.
 2. Ask the user to run that image with their `.env` (`docker run --rm -it --env-file .env -v "$PWD/data:/app/data" callbard:dev`), send `!play` in a call, and confirm they hear it. Don't tag the release until they have.
 
+Exception: a PR that only changes base-image pins in the `Dockerfile` (Dependabot's weekly `base-images` PR, or the same change by hand) can merge once CI's smoke test passes. Step 2 still runs once before the next release with image changes. A change of Node major or Debian release is not a pin bump: it needs both steps.
+
 ## Gotchas
 
 - **Read the installed typings, not docs or memory, for the MatrixRTC API.** It changes between releases; for example, `session.join(identity, transports, config)` replaced `joinRoomSession`. Look in `node_modules/matrix-js-sdk/lib/matrixrtc/*.d.ts`.
