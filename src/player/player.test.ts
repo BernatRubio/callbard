@@ -12,6 +12,7 @@ const FRAME_SAMPLES = SAMPLES_PER_CHANNEL * CHANNELS;
 /** A decoder whose frames the test pushes by hand. */
 class FakeDecoder implements Decoder {
   stopped = false;
+  constructor(readonly url: string) {}
   private readonly pushed = new PassThrough({ objectMode: true });
   private failure: Error | undefined;
   readonly frames = this.read();
@@ -57,8 +58,8 @@ function setup({ holdJoins = false, holdLeaves = false } = {}) {
       await held.get(query);
       return lookUp(query);
     },
-    startDecoder: () => {
-      const d = new FakeDecoder();
+    startDecoder: (url) => {
+      const d = new FakeDecoder(url);
       decoders.push(d);
       return d;
     },
@@ -495,6 +496,39 @@ describe("Player", () => {
     expect(decoders).toHaveLength(3);
   });
 
+  it("prefetches a song put first by !playnext instead of the one it replaced", async () => {
+    const { send, decoders } = setup();
+    await send("!play a:1 b");
+    await tick();
+    decoders[0]!.push(1);
+    await tick();
+    expect(decoders.map((d) => d.url)).toEqual(["https://yt/a", "https://yt/b"]); // prefetching b
+    await send("!playnext x");
+    decoders[0]!.push(1);
+    await tick();
+    expect(decoders[1]!.stopped).toBe(true);
+    expect(decoders.map((d) => d.url)).toEqual(["https://yt/a", "https://yt/b", "https://yt/x"]);
+
+    decoders[0]!.end();
+    await tick();
+    await tick();
+    expect(await send("!np")).toBe("Now playing: x [0:00]\nRequested by @u:hs");
+    expect(decoders).toHaveLength(3); // x's prefetched decoder, not a new one
+    expect(decoders[2]!.stopped).toBe(false);
+  });
+
+  it("stops a prefetched decoder once !clear empties the queue", async () => {
+    const { send, decoders } = setup();
+    await send("!play a:1 b");
+    await tick();
+    decoders[0]!.push(1);
+    await tick();
+    await send("!clear");
+    decoders[0]!.push(1);
+    await tick();
+    expect(decoders[1]!.stopped).toBe(true); // before a ends
+  });
+
   it("stop() stops a prefetched decoder", async () => {
     const { player, send, decoders } = setup();
     await send("!play a:1 b");
@@ -537,6 +571,28 @@ describe("Player", () => {
     expect(await send("!remove 2")).toBe("Removed c.");
     expect(await send("!remove 2")).toBe("There is no song at position 2. The queue has 1.");
     expect(await send("!queue")).toBe("Now playing: a\n\nUp next:\n1. b");
+  });
+
+  it("!playnext puts the song first in the queue", async () => {
+    const { send } = setup();
+    await send("!play a b c");
+    expect(await send("!playnext d")).toBe("Queued d at position 1.");
+    expect(await send("!queue")).toBe("Now playing: a\n\nUp next:\n1. d\n2. b\n3. c");
+  });
+
+  it("!playnext with several songs puts them all first, in order", async () => {
+    const { send } = setup();
+    await send("!play a b");
+    expect(await send("!playnext c d")).toBe("Queued 2 songs to play next.");
+    expect(await send("!queue")).toBe("Now playing: a\n\nUp next:\n1. c\n2. d\n3. b");
+  });
+
+  it("!playnext with nothing playing joins the call and plays the song", async () => {
+    const { send, inCall, announcements } = setup();
+    expect(await send("!playnext a")).toBeUndefined(); // the "Now playing" announcement says it all
+    await tick();
+    expect(inCall()).toBe(true);
+    expect(announcements).toEqual(["Now playing: a"]);
   });
 
   it("!clear empties the queue and keeps the current track", async () => {

@@ -30,8 +30,12 @@ export class Queue {
     return this.items;
   }
 
-  /** Appends tracks; returns the position of the first one. */
-  add(tracks: readonly Track[]): number {
+  /** Adds tracks at the end, or with `next` at the front; returns the position of the first one. */
+  add(tracks: readonly Track[], { next = false } = {}): number {
+    if (next) {
+      this.items.unshift(...tracks);
+      return 1;
+    }
     const position = this.items.length + 1;
     this.items.push(...tracks);
     return position;

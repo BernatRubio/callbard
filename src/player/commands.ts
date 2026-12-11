@@ -1,5 +1,6 @@
 export type Command =
   | { name: "play"; query: string }
+  | { name: "playnext"; query: string }
   | { name: "join" }
   | { name: "skip" }
   | { name: "stop" }
@@ -17,6 +18,8 @@ export type ParseResult = { ok: true; command: Command } | { ok: false; error: s
 const ALIASES: Record<string, Command["name"]> = {
   play: "play",
   p: "play",
+  playnext: "playnext",
+  pn: "playnext",
   join: "join",
   skip: "skip",
   next: "skip",
@@ -40,6 +43,7 @@ const ALIASES: Record<string, Command["name"]> = {
 export const HELP_TEXT = [
   "callbard commands:",
   "!play <YouTube URL or search> — queue a song or a whole playlist, joining the call if needed",
+  "!playnext <YouTube URL or search> — like !play, but plays next instead of at the end of the queue",
   "!join — join the room's call",
   "!pause / !resume — pause or resume playback",
   "!skip — skip the current song",
@@ -63,6 +67,10 @@ export function parseCommand(body: string): ParseResult | null {
   switch (name) {
     case "play":
       return arg ? { ok: true, command: { name, query: arg } } : { ok: false, error: "Usage: !play <YouTube URL or search>" };
+    case "playnext":
+      return arg
+        ? { ok: true, command: { name, query: arg } }
+        : { ok: false, error: "Usage: !playnext <YouTube URL or search>" };
     case "remove": {
       const position = parseInteger(arg);
       return position !== undefined && position >= 1

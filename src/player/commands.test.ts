@@ -25,6 +25,12 @@ describe("parseCommand", () => {
     expect(parseCommand("!play")).toEqual({ ok: false, error: expect.stringContaining("!play") });
   });
 
+  it("parses !playnext and !pn, which need a query", () => {
+    expect(parseCommand("!playnext some song")).toEqual({ ok: true, command: { name: "playnext", query: "some song" } });
+    expect(parseCommand("!pn x")).toEqual({ ok: true, command: { name: "playnext", query: "x" } });
+    expect(parseCommand("!playnext")).toEqual({ ok: false, error: expect.stringContaining("!playnext") });
+  });
+
   it("parses commands without arguments", () => {
     for (const name of ["join", "skip", "stop", "pause", "resume", "np", "queue", "clear", "help"] as const) {
       expect(parseCommand(`!${name}`)).toEqual({ ok: true, command: { name } });
