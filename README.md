@@ -45,6 +45,7 @@ The list comes from [matrix.org's client directory](https://matrix.org/ecosystem
 | Command | What it does |
 |---|---|
 | `!play <URL or search>` | Queue a song or playlist, joining the call if needed (aliases: `!p`) |
+| `!playnext <URL or search>` | Like `!play`, but the song or playlist plays next instead of at the end of the queue (alias: `!pn`) |
 | `!join` | Join the room's call |
 | `!pause` / `!resume` | Pause or resume |
 | `!skip` | Skip the current song |

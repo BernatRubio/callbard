@@ -60,6 +60,8 @@ export class Player {
     switch (command.name) {
       case "play":
         return this.unlessStopped((stopped) => this.play(command.query, sender, stopped));
+      case "playnext":
+        return this.unlessStopped((stopped) => this.play(command.query, sender, stopped, { next: true }));
       case "join":
         if (this.call.state === "in") return "I'm already in the call.";
         return this.unlessStopped(async () => {
@@ -139,17 +141,22 @@ export class Player {
     }
   }
 
-  /** Resolves a !play query and queues its tracks, joining the call if needed. */
-  private async play(query: string, requestedBy: string, stopped: AbortSignal): Promise<string | undefined> {
+  /** Resolves a !play query and queues its tracks, at the front with `next`, joining the call if needed. */
+  private async play(
+    query: string,
+    requestedBy: string,
+    stopped: AbortSignal,
+    { next = false } = {},
+  ): Promise<string | undefined> {
     const resolved = await this.deps.resolveTracks(query);
     if (stopped.aborted) return undefined;
     if (resolved.length === 0) return `No results for "${query}".`;
     await this.join();
     if (stopped.aborted) return undefined;
     const tracks = resolved.map((t) => ({ ...t, requestedBy }));
-    const position = this.queue.add(tracks);
+    const position = this.queue.add(tracks, { next });
     if (!this.looping) void this.runLoop();
-    if (tracks.length > 1) return `Queued ${tracks.length} songs.`;
+    if (tracks.length > 1) return `Queued ${tracks.length} songs${next ? " to play next" : ""}.`;
     // If it started right away, the "Now playing" announcement says it all.
     return this.queue.current === tracks[0] ? undefined : `Queued ${describeTrack(tracks[0]!)} at position ${position}.`;
   }
@@ -265,12 +272,16 @@ export class Player {
   /**
    * yt-dlp takes several seconds to start streaming, so start the next track's decoder shortly
    * before the current one ends. Not earlier: an idle YouTube connection may be dropped.
+   * It follows the queue: once the next track changes (!playnext, !remove, !clear), a decoder
+   * already started for the old one is stopped and the new one's is started.
    */
   private maybePrefetch(current: Track): void {
-    if (this.prefetched || !current.durationSec) return;
-    if (this.positionMs < current.durationSec * 1000 - PREFETCH_LEAD_MS) return;
     const next = this.queue.upcoming[0];
-    if (next) this.prefetched = { track: next, decoder: this.deps.startDecoder(next.url) };
+    if (this.prefetched?.track === next) return;
+    this.dropPrefetch();
+    if (!next || !current.durationSec) return;
+    if (this.positionMs < current.durationSec * 1000 - PREFETCH_LEAD_MS) return;
+    this.prefetched = { track: next, decoder: this.deps.startDecoder(next.url) };
   }
 
   private dropPrefetch(): void {
