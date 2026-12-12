@@ -17,6 +17,18 @@ describe("loadConfig", () => {
     expect(cfg.defaultVolume).toBe(60);
   });
 
+  it("uses the default for a setting left empty", () => {
+    const cfg = loadConfig({ ...base, DEFAULT_VOLUME: "", IDLE_TIMEOUT_SECONDS: " ", YTDLP_PATH: "" });
+    expect(cfg.defaultVolume).toBe(60);
+    expect(cfg.idleTimeoutMs).toBe(300_000);
+    expect(cfg.ytdlpPath).toBe("yt-dlp");
+  });
+
+  it("rejects an idle timeout too long for a timer, which would fire at once", () => {
+    expect(loadConfig({ ...base, IDLE_TIMEOUT_SECONDS: "2147483" }).idleTimeoutMs).toBeLessThan(2 ** 31);
+    expect(() => loadConfig({ ...base, IDLE_TIMEOUT_SECONDS: "2147484" })).toThrow(/IDLE_TIMEOUT_SECONDS/);
+  });
+
   it("reports every invalid field", () => {
     expect(() => loadConfig({ MATRIX_USER_ID: "bot", ALLOWED_INVITERS: "nope", DEFAULT_VOLUME: "150" })).toThrow(
       /MATRIX_HOMESERVER_URL[\s\S]*MATRIX_USER_ID[\s\S]*MATRIX_PASSWORD/,

@@ -14,7 +14,7 @@ const schema = z
       .transform((v) => v.split(",").map((s) => s.trim()).filter(Boolean))
       .pipe(z.array(matrixUserId)),
     DATA_DIR: z.string().default("./data"),
-    IDLE_TIMEOUT_SECONDS: z.coerce.number().int().positive().default(300),
+    IDLE_TIMEOUT_SECONDS: z.coerce.number().int().positive().max(2_147_483).default(300), // at most Node's longest timer
     DEFAULT_VOLUME: z.coerce.number().int().min(0).max(100).default(60),
     YTDLP_PATH: z.string().default("yt-dlp"),
     FFMPEG_PATH: z.string().default("ffmpeg"),
@@ -24,7 +24,7 @@ const schema = z
     homeserverUrl: e.MATRIX_HOMESERVER_URL.replace(/\/+$/, ""),
     userId: e.MATRIX_USER_ID,
     password: e.MATRIX_PASSWORD,
-    recoveryKey: e.MATRIX_RECOVERY_KEY || undefined, // left empty in .env on the first run
+    recoveryKey: e.MATRIX_RECOVERY_KEY,
     allowedInviters: e.ALLOWED_INVITERS,
     dataDir: e.DATA_DIR,
     idleTimeoutMs: e.IDLE_TIMEOUT_SECONDS * 1000,
@@ -37,7 +37,8 @@ const schema = z
 export type Config = z.output<typeof schema>;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const result = schema.safeParse(env);
+  // A setting left empty in .env, like the recovery key on the first run, counts as not set.
+  const result = schema.safeParse(Object.fromEntries(Object.entries(env).filter(([, value]) => value?.trim())));
   if (!result.success) {
     const issues = result.error.issues.map((i) => `  ${i.path.join(".")}: ${i.message}`).join("\n");
     throw new Error(`Invalid configuration (check your .env):\n${issues}`);
