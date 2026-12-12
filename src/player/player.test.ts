@@ -38,9 +38,10 @@ class FakeDecoder implements Decoder {
   }
 }
 
-/** Each word of a query is a track named after it; "name:SECONDS" gives it a duration. "none" finds nothing. */
+/** Each word of a query is a track named after it; "name:SECONDS" gives it a duration. "none" finds nothing and "broken" fails. */
 function lookUp(query: string): ResolvedTrack[] {
   if (query === "none") return [];
+  if (query === "broken") throw new Error("lookup failed");
   return query.split(/\s+/).map((word) => {
     const [title = word, seconds] = word.split(":");
     return { title, url: `https://yt/${title}`, durationSec: seconds ? Number(seconds) : undefined };
@@ -52,9 +53,12 @@ function setup({ holdJoins = false, holdLeaves = false } = {}) {
   const decoders: FakeDecoder[] = [];
   const announcements: string[] = [];
   const held = new Map<string, Promise<void>>();
+  /** Every query looked up, in order. */
+  const lookups: string[] = [];
   const player = new Player({
     openCall: open,
     resolveTracks: async (query) => {
+      lookups.push(query);
       await held.get(query);
       return lookUp(query);
     },
@@ -82,7 +86,7 @@ function setup({ holdJoins = false, holdLeaves = false } = {}) {
   };
   /** Every frame sent to any call. */
   const frames = () => calls.flatMap((c) => c.frames);
-  return { player, send, hold, calls, events, inCall, frames, decoders, announcements };
+  return { player, send, hold, lookups, calls, events, inCall, frames, decoders, announcements };
 }
 
 const tick = () => new Promise((r) => setImmediate(r));
@@ -129,6 +133,52 @@ describe("Player", () => {
     expect(await replyB).toBe("Queued b at position 1.");
   });
 
+  it("queues songs in the order they were asked for, looking them up one at a time", async () => {
+    const { send, hold, lookups, announcements } = setup();
+    const releaseA = hold("a");
+    const replyA = send("!play a");
+    const replyB = send("!play b");
+    await tick();
+    expect(lookups).toEqual(["a"]);
+    releaseA();
+    expect(await replyA).toBeUndefined();
+    expect(await replyB).toBe("Queued b at position 1.");
+    expect(announcements).toEqual(["Now playing: a"]);
+  });
+
+  it("!playnext waits for an earlier !play, then plays after its song", async () => {
+    const { send, hold, announcements } = setup();
+    const release = hold("a b");
+    const play = send("!play a b");
+    const playNext = send("!playnext c");
+    await tick();
+    release();
+    expect(await play).toBe("Queued 2 songs.");
+    expect(await playNext).toBe("Queued c at position 1.");
+    expect(announcements).toEqual(["Now playing: a"]);
+    expect(await send("!queue")).toBe("Now playing: a\n\nUp next:\n1. c\n2. b");
+  });
+
+  it("puts the latest !playnext first, even if an earlier one takes longer to look up", async () => {
+    const { send, hold } = setup();
+    await send("!play a");
+    const release = hold("b");
+    const replies = [send("!playnext b"), send("!playnext c")];
+    await tick();
+    release();
+    await Promise.all(replies);
+    expect(await send("!queue")).toBe("Now playing: a\n\nUp next:\n1. c\n2. b");
+  });
+
+  it("looks up the next song even if a lookup failed", async () => {
+    const { send, announcements } = setup();
+    const failing = send("!play broken");
+    const replyA = send("!play a");
+    await expect(failing).rejects.toThrow("lookup failed");
+    expect(await replyA).toBeUndefined();
+    expect(announcements).toEqual(["Now playing: a"]);
+  });
+
   it("!skip stops the current decoder and moves on", async () => {
     const { send, decoders, announcements } = setup();
     expect(await send("!skip")).toBe("Nothing is playing.");
@@ -152,6 +202,51 @@ describe("Player", () => {
       "Couldn't play a: yt-dlp failed: Video unavailable",
       "Now playing: b",
     ]);
+  });
+
+  describe("when songs keep failing", () => {
+    it("clears the queue after three in a row", async () => {
+      const { send, decoders, announcements } = setup();
+      await send("!play a b c d e");
+      for (let i = 0; i < 3; i++) {
+        await tick();
+        decoders[i]!.fail("blocked");
+        await tick();
+      }
+      await tick();
+      expect(decoders).toHaveLength(3);
+      expect(announcements.slice(-2)).toEqual([
+        "Couldn't play c: blocked",
+        "3 songs in a row couldn't be played, so I cleared the rest of the queue (2).",
+      ]);
+      expect(await send("!np")).toBe("Nothing is playing.");
+      expect(await send("!queue")).toBe("The queue is empty.");
+    });
+
+    it("keeps going when a song that played comes in between", async () => {
+      const { send, decoders, announcements } = setup();
+      await send("!play a b c d e");
+      for (let i = 0; i < 4; i++) {
+        await tick();
+        if (i === 1) decoders[i]!.push(1);
+        decoders[i]!.fail("blocked");
+        await tick();
+      }
+      await tick();
+      expect(announcements.at(-1)).toBe("Now playing: e");
+    });
+
+    it("says nothing about the queue when it has run out", async () => {
+      const { send, decoders, announcements } = setup();
+      await send("!play a b c");
+      for (let i = 0; i < 3; i++) {
+        await tick();
+        decoders[i]!.fail("blocked");
+        await tick();
+      }
+      await tick();
+      expect(announcements.at(-1)).toBe("Couldn't play c: blocked");
+    });
   });
 
   it("!pause holds playback and !resume continues", async () => {
@@ -285,6 +380,18 @@ describe("Player", () => {
       release();
       expect(await play).toBeUndefined();
       expect(calls).toHaveLength(0);
+    });
+
+    it("doesn't look up a !play that was waiting for another one's lookup, nor hold up a later !play", async () => {
+      const { send, hold, lookups } = setup();
+      const release = hold("a");
+      const plays = [send("!play a"), send("!play b")];
+      await tick();
+      expect(await send("!stop")).toBe("Stopped.");
+      expect(await send("!play c")).toBeUndefined(); // "a" is still being looked up
+      release();
+      expect(await Promise.all(plays)).toEqual([undefined, undefined]);
+      expect(lookups).toEqual(["a", "c"]);
     });
 
     it("drops a !play still looking up its song when it leaves the call", async () => {

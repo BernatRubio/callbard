@@ -21,6 +21,9 @@ export interface PlayerDeps {
 /** Start decoding the next track this long before the current one ends. */
 const PREFETCH_LEAD_MS = 20_000;
 
+/** After this many tracks in a row that didn't play at all, YouTube is probably blocking the bot: give up. */
+const MAX_FAILED_IN_A_ROW = 3;
+
 /**
  * Playback for one room. It carries out the room's commands and words their replies, and runs the
  * queue, the decode→call pump, pause/volume, and when to leave the call.
@@ -36,6 +39,11 @@ export class Player {
   private stopController = new AbortController();
   /** Commands still starting: looking up songs or joining the call. */
   private starting = 0;
+  /**
+   * Settles once the latest !play or !playnext has queued its tracks or failed. They take turns, so songs
+   * queue in the order asked for.
+   */
+  private lastPlay: Promise<unknown> = Promise.resolve();
   private looping = false;
   /** Set while paused; resolving it lets the pump go on. */
   private paused: PromiseWithResolvers<void> | undefined;
@@ -59,9 +67,13 @@ export class Player {
   async run(command: Command, sender: string): Promise<string | undefined> {
     switch (command.name) {
       case "play":
-        return this.unlessStopped((stopped) => this.play(command.query, sender, stopped));
       case "playnext":
-        return this.unlessStopped((stopped) => this.play(command.query, sender, stopped, { next: true }));
+        return this.unlessStopped((stopped) => {
+          const next = command.name === "playnext";
+          const play = this.lastPlay.then(() => this.play(command.query, sender, stopped, { next }));
+          this.lastPlay = play.catch(() => {});
+          return play;
+        });
       case "join":
         if (this.call.state === "in") return "I'm already in the call.";
         return this.unlessStopped(async () => {
@@ -112,6 +124,7 @@ export class Player {
   async stop(): Promise<void> {
     this.stopController.abort();
     this.stopController = new AbortController();
+    this.lastPlay = Promise.resolve(); // a later !play needn't wait for a cancelled one
     this.resetPlayback();
     await this.call.leave();
   }
@@ -148,6 +161,7 @@ export class Player {
     stopped: AbortSignal,
     { next = false } = {},
   ): Promise<string | undefined> {
+    if (stopped.aborted) return undefined;
     const resolved = await this.deps.resolveTracks(query);
     if (stopped.aborted) return undefined;
     if (resolved.length === 0) return `No results for "${query}".`;
@@ -207,11 +221,15 @@ export class Player {
   private async runLoop(): Promise<void> {
     this.looping = true;
     this.updateIdleTimer();
+    let failedInARow = 0;
     try {
       while (this.call.state === "in") {
         const track = this.queue.next();
         if (!track) break;
-        await this.playTrack(track);
+        failedInARow = (await this.playTrack(track)) ? 0 : failedInARow + 1;
+        if (failedInARow < MAX_FAILED_IN_A_ROW) continue;
+        const n = this.queue.clear();
+        if (n) this.deps.announce(`${failedInARow} songs in a row couldn't be played, so I cleared the rest of the queue (${n}).`);
       }
     } finally {
       this.looping = false;
@@ -220,7 +238,8 @@ export class Player {
     }
   }
 
-  private async playTrack(track: Track): Promise<void> {
+  /** Plays a track to its end, or until it is skipped. Returns false if it failed before any of it played. */
+  private async playTrack(track: Track): Promise<boolean> {
     const abort = new AbortController();
     this.trackAbort = abort;
     this.positionMs = 0;
@@ -241,11 +260,13 @@ export class Player {
       if (!abort.signal.aborted) {
         this.deps.log.warn({ err, url: track.url }, "track failed");
         this.deps.announce(`Couldn't play ${track.title}: ${err instanceof Error ? err.message : String(err)}`);
+        return this.positionMs > 0;
       }
     } finally {
       decoder.stop();
       if (this.trackAbort === abort) this.trackAbort = undefined;
     }
+    return true;
   }
 
   /** Ends the current track right away, even if paused. */
