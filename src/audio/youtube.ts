@@ -10,8 +10,12 @@ export interface ResolvedTrack {
   durationSec?: number | undefined;
 }
 
-/** Args every yt-dlp call shares. YouTube needs a JS runtime for its player challenges; node is always present. */
-const COMMON_ARGS = ["--js-runtimes", "node", "--no-warnings", "--ignore-config"];
+/**
+ * Args every yt-dlp call shares. YouTube needs a JS runtime for its player challenges; node is always present.
+ * Only YouTube's extractors: anyone in a room can send a link, and yt-dlp would otherwise open any address,
+ * including ones on the bot's own network.
+ */
+const COMMON_ARGS = ["--js-runtimes", "node", "--use-extractors", "youtube.*", "--no-warnings", "--ignore-config"];
 
 export function isUrl(query: string): boolean {
   return /^https?:\/\/\S+$/i.test(query.trim());

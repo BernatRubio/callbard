@@ -21,6 +21,14 @@ describe("buildResolveArgs", () => {
   });
 });
 
+describe("yt-dlp's arguments", () => {
+  it("limit it to YouTube, so a link can't make the bot open any other address", () => {
+    for (const args of [buildResolveArgs("http://192.168.1.1/"), buildStreamArgs("http://192.168.1.1/")]) {
+      expect(args.join(" ")).toContain("--use-extractors youtube.*");
+    }
+  });
+});
+
 describe("buildStreamArgs", () => {
   it("streams best audio to stdout", () => {
     const args = buildStreamArgs("https://www.youtube.com/watch?v=abc");
