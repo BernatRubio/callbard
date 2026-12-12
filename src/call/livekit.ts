@@ -4,6 +4,7 @@ import {
   EncryptionType,
   LocalAudioTrack,
   Room,
+  RoomEvent,
   TrackPublishOptions,
   TrackSource,
   type KeyProvider,
@@ -50,6 +51,7 @@ export async function fetchSfuGrant(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ room: matrixRoomId, openid_token: openIdToken, device_id: deviceId }),
+    signal: AbortSignal.timeout(10_000), // a !stop waits for the join (ADR-0005), so the join mustn't hang
   });
   if (!res.ok) {
     throw new Error(`LiveKit token service returned ${res.status}: ${await res.text()}`);
@@ -94,11 +96,22 @@ export class LivekitPublisher implements Publisher {
   private readonly source = new AudioSource(SAMPLE_RATE, CHANNELS, SOURCE_QUEUE_MS);
   private keys: MediaKeys | undefined;
   private track: LocalAudioTrack | undefined;
+  private closing = false;
 
   constructor(private readonly log: Logger) {}
 
-  async connect({ serviceUrl, roomId, deviceId, openIdToken }: PublishTarget): Promise<void> {
+  async connect(
+    { serviceUrl, roomId, deviceId, openIdToken }: PublishTarget,
+    onLost: (err: unknown) => void,
+  ): Promise<void> {
     const grant = await fetchSfuGrant(serviceUrl, roomId, deviceId, openIdToken);
+    // rtc-node reconnects by itself and only emits this once it has given up. Audio sent after that goes
+    // nowhere without an error.
+    this.room.on(RoomEvent.Disconnected, (reason) => {
+      if (!this.closing) onLost(new Error(`LiveKit disconnected (reason ${reason})`));
+    });
+    // A full reconnect publishes the track again, with a new frame cryptor back at key index 0 (ADR-0004).
+    this.room.on(RoomEvent.Reconnected, () => this.keys?.trackPublished());
     await this.room.connect(grant.url, grant.jwt, {
       autoSubscribe: false,
       dynacast: false,
@@ -138,6 +151,7 @@ export class LivekitPublisher implements Publisher {
 
   /** Disconnects and releases the track and the audio source. */
   async close(): Promise<void> {
+    this.closing = true;
     try {
       await this.room.disconnect();
     } finally {

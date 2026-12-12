@@ -26,7 +26,7 @@ export async function discoverLivekitServiceUrl(
   }
 
   const serverName = client.getDomain()!;
-  const res = await fetch(`https://${serverName}/.well-known/matrix/client`);
+  const res = await fetch(`https://${serverName}/.well-known/matrix/client`, { signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`.well-known lookup failed: ${res.status}`);
   const wellKnown = (await res.json()) as Record<string, unknown>;
   const url = pickLivekitServiceUrl(wellKnown["org.matrix.msc4143.rtc_foci"]);

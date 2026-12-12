@@ -21,6 +21,14 @@ describe("buildResolveArgs", () => {
   });
 });
 
+describe("yt-dlp's arguments", () => {
+  it("limit it to YouTube, so a link can't make the bot open any other address", () => {
+    for (const args of [buildResolveArgs("http://192.168.1.1/"), buildStreamArgs("http://192.168.1.1/")]) {
+      expect(args.join(" ")).toContain("--use-extractors youtube.*");
+    }
+  });
+});
+
 describe("buildStreamArgs", () => {
   it("streams best audio to stdout", () => {
     const args = buildStreamArgs("https://www.youtube.com/watch?v=abc");
@@ -65,6 +73,22 @@ describe("parseResolveOutput", () => {
     expect(parseResolveOutput(json)).toEqual([
       { title: "One", url: "https://www.youtube.com/watch?v=a1", durationSec: 60 },
       { title: "Two", url: "https://www.youtube.com/watch?v=b2", durationSec: undefined },
+    ]);
+  });
+
+  it("lists the songs of every tab of a channel", () => {
+    const video = (id: string) => ({ _type: "url", ie_key: "Youtube", id, title: id });
+    const tab = (name: string, ...ids: string[]) => ({
+      _type: "playlist",
+      title: name,
+      webpage_url: `https://www.youtube.com/@x/${name}`,
+      entries: ids.map(video),
+    });
+    const json = JSON.stringify({ _type: "playlist", title: "x", entries: [tab("videos", "a1", "b2"), tab("shorts", "c3")] });
+    expect(parseResolveOutput(json).map((t) => t.url)).toEqual([
+      "https://www.youtube.com/watch?v=a1",
+      "https://www.youtube.com/watch?v=b2",
+      "https://www.youtube.com/watch?v=c3",
     ]);
   });
 

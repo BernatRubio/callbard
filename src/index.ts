@@ -1,3 +1,4 @@
+import { HttpApiEvent } from "matrix-js-sdk";
 import { startDecoder } from "./audio/pipeline.js";
 import { resolveTracks } from "./audio/youtube.js";
 import { MusicBot } from "./bot.js";
@@ -18,6 +19,16 @@ const matrix = await startBotClient(cfg, log).catch((err: unknown) => {
   log.fatal({ err }, "could not start");
   process.exit(1);
 });
+
+let stopping = false;
+// The SDK stops syncing for good, for example when someone signs the bot's device out in Element. Exit, so
+// that Docker or systemd starts the bot again as a new device.
+matrix.client.on(HttpApiEvent.SessionLoggedOut, () => {
+  if (stopping) return;
+  log.fatal("the homeserver logged this device out; exiting");
+  process.exit(1);
+});
+
 handleInvites(matrix.client, cfg.allowedInviters, log);
 await clearStaleCallMemberships(matrix.client, log);
 
@@ -40,7 +51,6 @@ const bot = new MusicBot(
 bot.start();
 log.info("callbard ready");
 
-let stopping = false;
 async function shutdown(signal: string): Promise<void> {
   if (stopping) return;
   stopping = true;

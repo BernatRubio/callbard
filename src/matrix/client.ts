@@ -150,9 +150,9 @@ async function setUpCrossSigning(
  * Senders' clients keep encrypting for the previous device until they notice the restart, so the
  * first messages after it use room keys only the previous device received. Its copies are in the
  * account's key backup, and the SDK fetches them from there once this device has the backup's key
- * from secret storage. Creates the backup if the account has none.
+ * from secret storage. Creates the backup if the account has none. Exported for its test only.
  */
-async function setUpKeyBackup(client: MatrixClient, log: Logger): Promise<void> {
+export async function setUpKeyBackup(client: MatrixClient, log: Logger): Promise<void> {
   const crypto = client.getCrypto()!;
   try {
     if (await hasKeyBackup(client)) {

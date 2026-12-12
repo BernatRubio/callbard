@@ -10,8 +10,12 @@ export interface ResolvedTrack {
   durationSec?: number | undefined;
 }
 
-/** Args every yt-dlp call shares. YouTube needs a JS runtime for its player challenges; node is always present. */
-const COMMON_ARGS = ["--js-runtimes", "node", "--no-warnings", "--ignore-config"];
+/**
+ * Args every yt-dlp call shares. YouTube needs a JS runtime for its player challenges; node is always present.
+ * Only YouTube's extractors: anyone in a room can send a link, and yt-dlp would otherwise open any address,
+ * including ones on the bot's own network.
+ */
+const COMMON_ARGS = ["--js-runtimes", "node", "--use-extractors", "youtube.*", "--no-warnings", "--ignore-config"];
 
 export function isUrl(query: string): boolean {
   return /^https?:\/\/\S+$/i.test(query.trim());
@@ -45,16 +49,18 @@ interface YtDlpEntry {
 
 /** Parses `--dump-single-json` output into playable tracks. */
 export function parseResolveOutput(json: string): ResolvedTrack[] {
-  const info = JSON.parse(json) as YtDlpEntry;
-  const entries = info._type === "playlist" ? (info.entries ?? []) : [info];
-  return entries.flatMap((e) => {
-    if (!e) return [];
-    const url = entryUrl(e);
-    if (!url) return [];
-    // Flat playlists list deleted/private videos with these placeholder titles; they can't be played.
-    if (e.title === "[Deleted video]" || e.title === "[Private video]") return [];
-    return [{ title: e.title ?? url, url, durationSec: e.duration ?? undefined }];
-  });
+  return entryTracks(JSON.parse(json) as YtDlpEntry);
+}
+
+function entryTracks(e: YtDlpEntry | null): ResolvedTrack[] {
+  if (!e) return [];
+  // A channel is a playlist of playlists, one per tab (videos, live, shorts).
+  if (e._type === "playlist") return (e.entries ?? []).flatMap(entryTracks);
+  const url = entryUrl(e);
+  if (!url) return [];
+  // Flat playlists list deleted/private videos with these placeholder titles; they can't be played.
+  if (e.title === "[Deleted video]" || e.title === "[Private video]") return [];
+  return [{ title: e.title ?? url, url, durationSec: e.duration ?? undefined }];
 }
 
 function entryUrl(e: YtDlpEntry): string | undefined {
