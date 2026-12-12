@@ -51,6 +51,7 @@ export async function fetchSfuGrant(
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ room: matrixRoomId, openid_token: openIdToken, device_id: deviceId }),
+    signal: AbortSignal.timeout(10_000), // a !stop waits for the join (ADR-0005), so the join mustn't hang
   });
   if (!res.ok) {
     throw new Error(`LiveKit token service returned ${res.status}: ${await res.text()}`);
