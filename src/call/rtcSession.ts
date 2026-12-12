@@ -23,8 +23,11 @@ export interface PublishTarget {
 
 /** One encrypted LiveKit connection that publishes the bot's audio, as `LivekitPublisher` provides it. */
 export interface Publisher {
-  /** Gets a LiveKit token from the token service and connects with end-to-end encryption. */
-  connect(target: PublishTarget): Promise<void>;
+  /**
+   * Gets a LiveKit token from the token service and connects with end-to-end encryption. Calls `onLost` if
+   * the connection later drops for good, but not once close() has been called.
+   */
+  connect(target: PublishTarget, onLost: (err: unknown) => void): Promise<void>;
   /** Sets a call member's media key. Only valid once connected. */
   setKey(identity: string, index: number, key: Uint8Array): void;
   publish(): Promise<void>;
@@ -62,7 +65,7 @@ export function openCallSession(client: MatrixClient, room: Room, log: Logger): 
  * new one for each join.
  */
 export class CallSession extends EventEmitter<{ members: []; error: [unknown] }> implements SingleUseCall {
-  /** While joining: fails the join, because the membership broke. */
+  /** While joining: fails the join, because the membership or the LiveKit connection broke. */
   private breakJoin: ((err: unknown) => void) | undefined;
 
   constructor(private readonly deps: CallSessionDeps) {
@@ -82,7 +85,7 @@ export class CallSession extends EventEmitter<{ members: []; error: [unknown] }>
     broken.promise.catch(() => {});
     this.breakJoin = broken.reject;
     let step: Promise<unknown> = Promise.resolve();
-    /** Waits for a step of the join, unless the membership breaks first. */
+    /** Waits for a step of the join, unless the call breaks first. */
     const unlessBroken = <T>(promise: Promise<T>): Promise<T> => {
       step = promise;
       return Promise.race([promise, broken.promise]);
@@ -99,7 +102,7 @@ export class CallSession extends EventEmitter<{ members: []; error: [unknown] }>
       await session.ensureRecalculateSessionMembers();
 
       session.on(MatrixRTCSessionEvent.MembershipsChanged, this.onMemberships);
-      session.on(MatrixRTCSessionEvent.MembershipManagerError, this.onManagerError);
+      session.on(MatrixRTCSessionEvent.MembershipManagerError, this.onBroken);
       // Compatibility mode (org.matrix.msc3401.call.member state event), which Element Call uses by default.
       // For legacy memberships the member ID must be "@user:server:DEVICE"; that is also our LiveKit identity.
       session.join(
@@ -109,13 +112,15 @@ export class CallSession extends EventEmitter<{ members: []; error: [unknown] }>
       );
 
       const openIdToken = await unlessBroken(client.getOpenIdToken());
-      await unlessBroken(publisher.connect({ serviceUrl, roomId: room.roomId, deviceId, openIdToken }));
+      await unlessBroken(
+        publisher.connect({ serviceUrl, roomId: room.roomId, deviceId, openIdToken }, this.onBroken),
+      );
       // The session keeps the media keys that arrived while we connected: replay them, then follow new ones.
       session.on(MatrixRTCSessionEvent.EncryptionKeyChanged, this.onKey);
       session.reemitEncryptionKeys();
       await unlessBroken(publisher.publish());
     } catch (err) {
-      // A step cut short by a broken membership may still be connecting: let it finish, so leaving releases it.
+      // A step cut short by a broken call may still be connecting: let it finish, so leaving releases it.
       await step.catch(() => {});
       await this.leave();
       throw err;
@@ -128,7 +133,7 @@ export class CallSession extends EventEmitter<{ members: []; error: [unknown] }>
     const { session, publisher, log } = this.deps;
     session.off(MatrixRTCSessionEvent.EncryptionKeyChanged, this.onKey);
     session.off(MatrixRTCSessionEvent.MembershipsChanged, this.onMemberships);
-    session.off(MatrixRTCSessionEvent.MembershipManagerError, this.onManagerError);
+    session.off(MatrixRTCSessionEvent.MembershipManagerError, this.onBroken);
     const results = await Promise.allSettled([session.leave(10_000), publisher.close()]);
     for (const r of results) if (r.status === "rejected") log.warn({ err: r.reason }, "error while leaving call");
     log.info("left call");
@@ -151,7 +156,8 @@ export class CallSession extends EventEmitter<{ members: []; error: [unknown] }>
     this.emit("members");
   };
 
-  private readonly onManagerError = (err: unknown) => {
+  /** The membership manager failed, or the LiveKit connection dropped for good. */
+  private readonly onBroken = (err: unknown) => {
     if (this.breakJoin) this.breakJoin(err);
     else this.emit("error", err);
   };

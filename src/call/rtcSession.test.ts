@@ -61,6 +61,8 @@ class FakeSession extends TypedEventEmitter<MatrixRTCSessionEvent, MatrixRTCSess
 /** A LiveKit publisher whose connect finishes when the test says so, if told to hold it. */
 class FakePublisher implements Publisher {
   target: PublishTarget | undefined;
+  /** The LiveKit connection drops for good. */
+  lose: (err: unknown) => void = () => {};
   failClose = false;
   frames: Int16Array[] = [];
   private readonly connectGate = Promise.withResolvers<void>();
@@ -71,9 +73,10 @@ class FakePublisher implements Publisher {
   ) {
     if (!holdConnect) this.connectGate.resolve();
   }
-  async connect(target: PublishTarget) {
+  async connect(target: PublishTarget, onLost: (err: unknown) => void) {
     this.fakes.step("connect");
     this.target = target;
+    this.lose = onLost;
     await this.connectGate.promise;
   }
   finishConnect() {
@@ -256,6 +259,16 @@ describe("CallSession", () => {
     session.emit(MatrixRTCSessionEvent.MembershipManagerError, err);
 
     expect(memberChanges()).toBe(1);
+    expect(errors).toEqual([err]);
+  });
+
+  it("reports a lost LiveKit connection", async () => {
+    const { call, publisher, errors } = setup();
+    await call.join();
+    const err = new Error("LiveKit disconnected");
+
+    publisher.lose(err);
+
     expect(errors).toEqual([err]);
   });
 
