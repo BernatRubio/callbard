@@ -67,7 +67,7 @@ The ordered tracks waiting to play after the current track. Positions are 1-base
 _Avoid_: playlist (means a YouTube playlist), list
 
 **Playlist**:
-A YouTube playlist link. `!play` with one adds all its tracks to the queue.
+A YouTube playlist or channel link. `!play` with one adds all its tracks to the queue.
 _Avoid_: queue, album
 
 **Player**:

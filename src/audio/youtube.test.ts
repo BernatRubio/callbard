@@ -76,6 +76,22 @@ describe("parseResolveOutput", () => {
     ]);
   });
 
+  it("lists the songs of every tab of a channel", () => {
+    const video = (id: string) => ({ _type: "url", ie_key: "Youtube", id, title: id });
+    const tab = (name: string, ...ids: string[]) => ({
+      _type: "playlist",
+      title: name,
+      webpage_url: `https://www.youtube.com/@x/${name}`,
+      entries: ids.map(video),
+    });
+    const json = JSON.stringify({ _type: "playlist", title: "x", entries: [tab("videos", "a1", "b2"), tab("shorts", "c3")] });
+    expect(parseResolveOutput(json).map((t) => t.url)).toEqual([
+      "https://www.youtube.com/watch?v=a1",
+      "https://www.youtube.com/watch?v=b2",
+      "https://www.youtube.com/watch?v=c3",
+    ]);
+  });
+
   it("returns nothing for an empty search", () => {
     expect(parseResolveOutput(JSON.stringify({ _type: "playlist", entries: [] }))).toEqual([]);
   });
