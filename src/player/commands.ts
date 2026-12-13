@@ -72,15 +72,15 @@ export function parseCommand(body: string): ParseResult | null {
         ? { ok: true, command: { name, query: arg } }
         : { ok: false, error: "Usage: !playnext <YouTube URL or search>" };
     case "remove": {
-      const position = parseInteger(arg);
-      return position !== undefined && position >= 1
+      const position = parseInteger(arg, 1);
+      return position !== undefined
         ? { ok: true, command: { name, position } }
         : { ok: false, error: "Usage: !remove <position> (see !queue)" };
     }
     case "volume": {
       if (!arg) return { ok: true, command: { name } };
-      const level = parseInteger(arg);
-      return level !== undefined && level >= 0 && level <= 100
+      const level = parseInteger(arg, 0, 100);
+      return level !== undefined
         ? { ok: true, command: { name, level } }
         : { ok: false, error: "Usage: !volume <0-100>" };
     }
@@ -89,6 +89,8 @@ export function parseCommand(body: string): ParseResult | null {
   }
 }
 
-function parseInteger(s: string): number | undefined {
-  return /^-?\d+$/.test(s) ? Number(s) : undefined;
+/** The whole number written in `s`, if there is one and it lies between `min` and `max`. */
+function parseInteger(s: string, min: number, max = Infinity): number | undefined {
+  const n = Number(s);
+  return /^-?\d+$/.test(s) && n >= min && n <= max ? n : undefined;
 }
