@@ -8,8 +8,8 @@ import {
   type MatrixClient,
 } from "matrix-js-sdk";
 import { decodeRecoveryKey } from "matrix-js-sdk/lib/crypto-api/index.js";
-import type { Config } from "../config.js";
-import type { Logger } from "../logger.js";
+import type { Config } from "../shared/config.js";
+import type { Logger } from "../shared/logger.js";
 import { StateStore } from "./state.js";
 
 export interface BotClient {

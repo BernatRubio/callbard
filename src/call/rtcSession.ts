@@ -5,7 +5,7 @@ import {
   type MatrixRTCSession,
   type MatrixRTCSessionEventHandlerMap,
 } from "matrix-js-sdk/lib/matrixrtc/index.js";
-import type { Logger } from "../logger.js";
+import type { Logger } from "../shared/logger.js";
 import { LivekitPublisher } from "./livekit.js";
 import type { SingleUseCall } from "./roomCall.js";
 import { discoverLivekitServiceUrl } from "./transport.js";

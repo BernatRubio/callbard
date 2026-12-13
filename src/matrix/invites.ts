@@ -1,5 +1,5 @@
 import { KnownMembership, RoomMemberEvent, type MatrixClient, type MatrixEvent, type RoomMember } from "matrix-js-sdk";
-import type { Logger } from "../logger.js";
+import type { Logger } from "../shared/logger.js";
 
 /**
  * Joins rooms the bot is invited to by an allowlisted user and rejects every other invite.

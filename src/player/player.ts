@@ -1,7 +1,7 @@
 import { applyGain, FRAME_MS, type Decoder } from "../audio/pipeline.js";
 import type { ResolvedTrack } from "../audio/youtube.js";
 import { RoomCall, type SingleUseCall } from "../call/roomCall.js";
-import type { Logger } from "../logger.js";
+import type { Logger } from "../shared/logger.js";
 import { HELP_TEXT, type Command } from "./commands.js";
 import { describeTrack, formatDuration, Queue, type Track } from "./queue.js";
 

@@ -1,5 +1,5 @@
 import { EventType, KnownMembership, type MatrixClient } from "matrix-js-sdk";
-import type { Logger } from "../logger.js";
+import type { Logger } from "../shared/logger.js";
 
 /**
  * matrix.org has no delayed events, so if the bot crashed in a call, its old device's membership
