@@ -75,46 +75,25 @@ export class Player {
           return play;
         });
       case "join":
-        if (this.call.state === "in") return "I'm already in the call.";
-        return this.unlessStopped(async () => {
-          await this.join();
-          return "Joined the call. Use !play to start the music.";
-        });
-      case "skip": {
-        const skipped = this.skip();
-        return skipped ? `Skipped ${skipped.title}.` : "Nothing is playing.";
-      }
-      case "stop": {
-        const inCall = this.call.state !== "out";
-        const starting = this.starting > 0;
-        await this.stop();
-        if (inCall) return "Stopped and left the call.";
-        return starting ? "Stopped." : "I'm not in the call.";
-      }
+        return this.joinCommand();
+      case "skip":
+        return this.skip();
+      case "stop":
+        return this.stopCommand();
       case "pause":
-        return this.pause() ? "Paused." : "Nothing is playing.";
+        return this.pause();
       case "resume":
-        return this.resume() ? "Resumed." : "Nothing is paused.";
+        return this.resume();
       case "np":
         return this.nowPlaying();
-      case "queue": {
-        const current = this.queue.current;
-        const header = current ? `Now playing: ${describeTrack(current)}\n\nUp next:\n` : "";
-        return header + this.queue.format();
-      }
-      case "remove": {
-        const removed = this.queue.remove(command.position);
-        if (removed) return `Removed ${removed.title}.`;
-        return `There is no song at position ${command.position}. The queue has ${this.queue.upcoming.length}.`;
-      }
-      case "clear": {
-        const n = this.queue.clear();
-        return n ? `Cleared ${n} song${n === 1 ? "" : "s"} from the queue.` : "The queue is already empty.";
-      }
+      case "queue":
+        return this.listQueue();
+      case "remove":
+        return this.remove(command.position);
+      case "clear":
+        return this.clear();
       case "volume":
-        if (command.level === undefined) return `Volume: ${this.volume}`;
-        this.volume = command.level;
-        return `Volume set to ${command.level}.`;
+        return this.showOrSetVolume(command.level);
       case "help":
         return HELP_TEXT;
     }
@@ -189,24 +168,41 @@ export class Player {
     this.clearIdleTimer();
   }
 
-  private skip(): Track | undefined {
-    const current = this.queue.current;
-    if (current) this.endTrack();
-    return current;
+  private joinCommand(): string | Promise<string | undefined> {
+    if (this.call.state === "in") return "I'm already in the call.";
+    return this.unlessStopped(async () => {
+      await this.join();
+      return "Joined the call. Use !play to start the music.";
+    });
   }
 
-  private pause(): boolean {
-    if (this.state !== "playing") return false;
+  private async stopCommand(): Promise<string> {
+    const inCall = this.call.state !== "out";
+    const starting = this.starting > 0;
+    await this.stop();
+    if (inCall) return "Stopped and left the call.";
+    return starting ? "Stopped." : "I'm not in the call.";
+  }
+
+  private skip(): string {
+    const current = this.queue.current;
+    if (!current) return "Nothing is playing.";
+    this.endTrack();
+    return `Skipped ${current.title}.`;
+  }
+
+  private pause(): string {
+    if (this.state !== "playing") return "Nothing is playing.";
     this.paused = Promise.withResolvers();
     this.updateIdleTimer();
-    return true;
+    return "Paused.";
   }
 
-  private resume(): boolean {
-    if (this.state !== "paused") return false;
+  private resume(): string {
+    if (this.state !== "paused") return "Nothing is paused.";
     this.unpause();
     this.updateIdleTimer();
-    return true;
+    return "Resumed.";
   }
 
   private nowPlaying(): string {
@@ -216,6 +212,29 @@ export class Player {
     const total = track.durationSec ? ` / ${formatDuration(track.durationSec)}` : "";
     const paused = this.paused ? " (paused)" : "";
     return `Now playing: ${track.title} [${elapsed}${total}]${paused}\nRequested by ${track.requestedBy}`;
+  }
+
+  private listQueue(): string {
+    const current = this.queue.current;
+    const header = current ? `Now playing: ${describeTrack(current)}\n\nUp next:\n` : "";
+    return header + this.queue.format();
+  }
+
+  private remove(position: number): string {
+    const removed = this.queue.remove(position);
+    if (removed) return `Removed ${removed.title}.`;
+    return `There is no song at position ${position}. The queue has ${this.queue.upcoming.length}.`;
+  }
+
+  private clear(): string {
+    const n = this.queue.clear();
+    return n ? `Cleared ${n} song${n === 1 ? "" : "s"} from the queue.` : "The queue is already empty.";
+  }
+
+  private showOrSetVolume(level: number | undefined): string {
+    if (level === undefined) return `Volume: ${this.volume}`;
+    this.volume = level;
+    return `Volume set to ${level}.`;
   }
 
   private async runLoop(): Promise<void> {
