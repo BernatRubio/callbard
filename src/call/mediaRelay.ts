@@ -129,6 +129,30 @@ function isMedia(packet: Buffer): boolean {
   return packet.length > 12 && packet[0]! >> 6 === 2 && !(packet[1]! >= 192 && packet[1]! <= 223);
 }
 
+/** Reads a STUN message's attributes, and whether it is signed with the key. Nothing after the signature counts. */
+function parseStun(msg: Buffer, key: Buffer) {
+  const attributes = new Map<number, Buffer>();
+  const peers: Address[] = [];
+  let signed = false;
+  for (let at = 20; at + 4 <= msg.length && !signed; ) {
+    const attributeType = msg.readUInt16BE(at);
+    const length = msg.readUInt16BE(at + 2);
+    const value = msg.subarray(at + 4, at + 4 + length);
+    if (attributeType === MESSAGE_INTEGRITY) {
+      const covered = Buffer.from(msg.subarray(0, at));
+      covered.writeUInt16BE(at + 4, 2);
+      const expected = createHmac("sha1", key).update(covered).digest();
+      if (value.length !== expected.length || !timingSafeEqual(value, expected)) break;
+      signed = true;
+    }
+    const peer = attributeType === XOR_PEER_ADDRESS && readXorAddress(value);
+    if (peer) peers.push(peer);
+    attributes.set(attributeType, value);
+    at += 4 + Math.ceil(length / 4) * 4;
+  }
+  return { attributes, peers, signed };
+}
+
 function serve({ username, password }: { username: string; password: string }): void {
   const key = createHash("md5").update(`${username}:${REALM}:${password}`).digest();
   const nonce = randomBytes(12).toString("hex");
@@ -173,33 +197,25 @@ function serve({ username, password }: { username: string; password: string }): 
     }
 
     if (msg.length < 20 || msg.readUInt32BE(4) !== MAGIC_COOKIE) return;
-    const type = msg.readUInt16BE(0);
-    const attributes = new Map<number, Buffer>();
-    const peers: Address[] = [];
-    let signed = false;
-    for (let at = 20; at + 4 <= msg.length && !signed; ) {
-      const attributeType = msg.readUInt16BE(at);
-      const length = msg.readUInt16BE(at + 2);
-      const value = msg.subarray(at + 4, at + 4 + length);
-      if (attributeType === MESSAGE_INTEGRITY) {
-        const covered = Buffer.from(msg.subarray(0, at));
-        covered.writeUInt16BE(at + 4, 2);
-        const expected = createHmac("sha1", key).update(covered).digest();
-        if (value.length !== expected.length || !timingSafeEqual(value, expected)) break;
-        signed = true;
-      }
-      const peer = attributeType === XOR_PEER_ADDRESS && readXorAddress(value);
-      if (peer) peers.push(peer);
-      attributes.set(attributeType, value);
-      at += 4 + Math.ceil(length / 4) * 4;
-    }
-
-    if (type === SEND_INDICATION) {
-      const packet = attributes.get(DATA);
-      if (allocation && packet && peers[0]) sendToPeer(allocation, packet, peers[0]);
+    const stun = parseStun(msg, key);
+    // Indications are never signed; permissions decide what they may reach.
+    if (msg.readUInt16BE(0) === SEND_INDICATION) {
+      const packet = stun.attributes.get(DATA);
+      if (allocation && packet && stun.peers[0]) sendToPeer(allocation, packet, stun.peers[0]);
       return;
     }
+    handleRequest(msg, stun, client, clientId);
+  });
 
+  /** Carries out a request and answers it, refusing one that isn't signed. */
+  function handleRequest(
+    msg: Buffer,
+    { attributes, peers, signed }: ReturnType<typeof parseStun>,
+    client: RemoteInfo,
+    clientId: string,
+  ): void {
+    const type = msg.readUInt16BE(0);
+    const allocation = allocations.get(clientId);
     const answer = (kind: number, extra: Buffer[], signWith?: Buffer) =>
       server.send(message(type | kind, msg.subarray(8, 20), extra, signWith), client.port, client.address);
     const succeed = (extra: Buffer[] = []) => answer(SUCCESS, extra, key);
@@ -241,7 +257,8 @@ function serve({ username, password }: { username: string; password: string }): 
     } else {
       fail(400);
     }
-  });
+  }
+
   server.bind(0, RELAY_IP, () => parentPort!.postMessage(server.address().port));
 }
 
