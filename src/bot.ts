@@ -9,7 +9,7 @@ import {
   type MatrixEvent,
   type Room,
 } from "matrix-js-sdk";
-import type { Logger } from "./logger.js";
+import type { Logger } from "./shared/logger.js";
 import { parseCommand } from "./player/commands.js";
 import type { Player } from "./player/player.js";
 

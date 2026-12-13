@@ -14,7 +14,7 @@ import {
   type KeyProviderOptions,
 } from "@livekit/rtc-node";
 import { CHANNELS, SAMPLE_RATE, SAMPLES_PER_CHANNEL } from "../audio/pipeline.js";
-import type { Logger } from "../logger.js";
+import type { Logger } from "../shared/logger.js";
 import { MediaKeys, type MediaKeysPort } from "./mediaKeys.js";
 import { startMediaRelay, type MediaRelay } from "./mediaRelay.js";
 import type { Publisher, PublishTarget } from "./rtcSession.js";

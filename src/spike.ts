@@ -7,8 +7,8 @@
 import { KnownMembership } from "matrix-js-sdk";
 import { CHANNELS, SAMPLE_RATE, SAMPLES_PER_CHANNEL } from "./audio/pipeline.js";
 import { openCallSession } from "./call/rtcSession.js";
-import { loadConfig } from "./config.js";
-import { createLogger } from "./logger.js";
+import { loadConfig } from "./shared/config.js";
+import { createLogger } from "./shared/logger.js";
 import { startBotClient } from "./matrix/client.js";
 import { handleInvites } from "./matrix/invites.js";
 

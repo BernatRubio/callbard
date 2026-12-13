@@ -1,5 +1,5 @@
 import type { MatrixClient } from "matrix-js-sdk";
-import type { Logger } from "../logger.js";
+import type { Logger } from "../shared/logger.js";
 
 /** Picks the first LiveKit transport that has a token-service URL (the legacy flow we use). */
 export function pickLivekitServiceUrl(transports: unknown): string | undefined {
