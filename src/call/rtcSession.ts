@@ -49,12 +49,12 @@ export interface CallSessionDeps {
 }
 
 /** Opens a CallSession on the room's MatrixRTC session, publishing through LiveKit. */
-export function openCallSession(client: MatrixClient, room: Room, log: Logger): CallSession {
+export function openCallSession(client: MatrixClient, room: Room, sendTwice: boolean, log: Logger): CallSession {
   return new CallSession({
     client,
     room,
     session: client.matrixRTC.getRoomSession(room),
-    publisher: new LivekitPublisher(log),
+    publisher: new LivekitPublisher(sendTwice, log),
     log,
   });
 }

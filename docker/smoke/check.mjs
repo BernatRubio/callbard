@@ -10,6 +10,7 @@ import { createRequire } from "node:module";
 import console from "node:console";
 import process from "node:process";
 import { Room } from "@livekit/rtc-node";
+import { startMediaRelay } from "../dist/call/mediaRelay.js";
 import { FFMPEG_ARGS, SAMPLE_RATE, CHANNELS } from "../dist/audio/pipeline.js";
 
 const failures = [];
@@ -70,6 +71,11 @@ await check("rtc-node connects over TLS", async () => {
     throw new Error(message.slice(0, 200), { cause: err });
   }
   throw new Error("connected to a server that isn't LiveKit");
+});
+
+await check("media relay starts", async () => {
+  const relay = await startMediaRelay(() => {});
+  await relay.close();
 });
 
 if (failures.length > 0) {

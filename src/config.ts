@@ -16,6 +16,7 @@ const schema = z
     DATA_DIR: z.string().default("./data"),
     IDLE_TIMEOUT_SECONDS: z.coerce.number().int().positive().max(2_147_483).default(300), // at most Node's longest timer
     DEFAULT_VOLUME: z.coerce.number().int().min(0).max(100).default(60),
+    SEND_AUDIO_TWICE: z.stringbool().default(true),
     YTDLP_PATH: z.string().default("yt-dlp"),
     FFMPEG_PATH: z.string().default("ffmpeg"),
     LOG_LEVEL: z.enum(["trace", "debug", "info", "warn", "error"]).default("info"),
@@ -29,6 +30,7 @@ const schema = z
     dataDir: e.DATA_DIR,
     idleTimeoutMs: e.IDLE_TIMEOUT_SECONDS * 1000,
     defaultVolume: e.DEFAULT_VOLUME,
+    sendTwice: e.SEND_AUDIO_TWICE,
     ytdlpPath: e.YTDLP_PATH,
     ffmpegPath: e.FFMPEG_PATH,
     logLevel: e.LOG_LEVEL,
