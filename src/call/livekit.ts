@@ -1,7 +1,10 @@
 import {
   AudioFrame,
   AudioSource,
+  ContinualGatheringPolicy,
   EncryptionType,
+  IceServer,
+  IceTransportType,
   LocalAudioTrack,
   Room,
   RoomEvent,
@@ -13,6 +16,7 @@ import {
 import { CHANNELS, SAMPLE_RATE, SAMPLES_PER_CHANNEL } from "../audio/pipeline.js";
 import type { Logger } from "../logger.js";
 import { MediaKeys, type MediaKeysPort } from "./mediaKeys.js";
+import { startMediaRelay, type MediaRelay } from "./mediaRelay.js";
 import type { Publisher, PublishTarget } from "./rtcSession.js";
 
 /**
@@ -92,19 +96,45 @@ function rtcNodeMediaKeysPort(room: Room): MediaKeysPort {
 
 /** One encrypted LiveKit connection that publishes a single audio track. */
 export class LivekitPublisher implements Publisher {
-  private readonly room = new Room();
+  private room = new Room();
   private readonly source = new AudioSource(SAMPLE_RATE, CHANNELS, SOURCE_QUEUE_MS);
   private keys: MediaKeys | undefined;
   private track: LocalAudioTrack | undefined;
+  private relay: MediaRelay | undefined;
   private closing = false;
 
-  constructor(private readonly log: Logger) {}
+  /** `sendTwice` sends every packet twice, so that a lost one isn't heard (ADR-0006). */
+  constructor(
+    private readonly sendTwice: boolean,
+    private readonly log: Logger,
+  ) {}
 
   async connect(
     { serviceUrl, roomId, deviceId, openIdToken }: PublishTarget,
     onLost: (err: unknown) => void,
   ): Promise<void> {
     const grant = await fetchSfuGrant(serviceUrl, roomId, deviceId, openIdToken);
+    if (this.sendTwice) {
+      try {
+        this.relay = await startMediaRelay(onLost);
+        await this.connectRoom(grant, onLost, this.relay);
+      } catch (err) {
+        // The relay needs UDP and IPv4, which some networks don't have. LiveKit can do without either.
+        this.log.warn({ err }, "can't send audio twice on this network; connecting the normal way");
+        await this.relay?.close();
+        this.relay = undefined;
+        this.room = new Room();
+      }
+    }
+    if (!this.relay) await this.connectRoom(grant, onLost);
+    this.keys = new MediaKeys(rtcNodeMediaKeysPort(this.room), this.log);
+    this.log.info(
+      { room: this.room.name, identity: this.room.localParticipant?.identity, sendTwice: !!this.relay },
+      "connected to LiveKit",
+    );
+  }
+
+  private async connectRoom(grant: SfuGrant, onLost: (err: unknown) => void, relay?: MediaRelay): Promise<void> {
     // rtc-node reconnects by itself and only emits this once it has given up. Audio sent after that goes
     // nowhere without an error.
     this.room.on(RoomEvent.Disconnected, (reason) => {
@@ -115,10 +145,13 @@ export class LivekitPublisher implements Publisher {
     await this.room.connect(grant.url, grant.jwt, {
       autoSubscribe: false,
       dynacast: false,
+      rtcConfig: relay && {
+        iceTransportType: IceTransportType.TRANSPORT_RELAY,
+        continualGatheringPolicy: ContinualGatheringPolicy.GATHER_CONTINUALLY,
+        iceServers: [new IceServer({ urls: [relay.url], username: relay.username, password: relay.password })],
+      },
       encryption: { encryptionType: EncryptionType.GCM, keyProviderOptions: ELEMENT_CALL_KEY_PROVIDER_OPTIONS },
     });
-    this.keys = new MediaKeys(rtcNodeMediaKeysPort(this.room), this.log);
-    this.log.info({ room: this.room.name, identity: this.room.localParticipant?.identity }, "connected to LiveKit");
   }
 
   /** Sets a call member's media key; our own newest key encrypts our audio. Only valid once connected. */
@@ -157,6 +190,7 @@ export class LivekitPublisher implements Publisher {
     } finally {
       await this.track?.close(false);
       await this.source.close();
+      await this.relay?.close();
     }
   }
 }

@@ -24,7 +24,7 @@ const bot = await startBotClient(cfg, log);
 handleInvites(bot.client, cfg.allowedInviters, log);
 
 const room = await waitForJoinedRoom(roomId);
-const call = openCallSession(bot.client, room, log);
+const call = openCallSession(bot.client, room, cfg.sendTwice, log);
 await call.join();
 log.info("playing a 440 Hz tone; press Ctrl+C to stop");
 

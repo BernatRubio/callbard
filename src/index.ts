@@ -37,7 +37,7 @@ const bot = new MusicBot(
   (room, announce) => {
     const roomLog = log.child({ roomId: room.roomId });
     return new Player({
-      openCall: () => openCallSession(matrix.client, room, roomLog),
+      openCall: () => openCallSession(matrix.client, room, cfg.sendTwice, roomLog),
       resolveTracks: (query) => resolveTracks(query, cfg.ytdlpPath),
       startDecoder: (url) => startDecoder(url, cfg.ytdlpPath, cfg.ffmpegPath),
       announce,

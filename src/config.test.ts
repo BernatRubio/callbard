@@ -24,6 +24,12 @@ describe("loadConfig", () => {
     expect(cfg.ytdlpPath).toBe("yt-dlp");
   });
 
+  it("sends audio twice unless told not to, and rejects a value it doesn't understand", () => {
+    expect(loadConfig({ ...base, SEND_AUDIO_TWICE: "" }).sendTwice).toBe(true);
+    expect(loadConfig({ ...base, SEND_AUDIO_TWICE: "false" }).sendTwice).toBe(false);
+    expect(() => loadConfig({ ...base, SEND_AUDIO_TWICE: "40ms" })).toThrow(/SEND_AUDIO_TWICE/);
+  });
+
   it("rejects an idle timeout too long for a timer, which would fire at once", () => {
     expect(loadConfig({ ...base, IDLE_TIMEOUT_SECONDS: "2147483" }).idleTimeoutMs).toBeLessThan(2 ** 31);
     expect(() => loadConfig({ ...base, IDLE_TIMEOUT_SECONDS: "2147484" })).toThrow(/IDLE_TIMEOUT_SECONDS/);

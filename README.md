@@ -174,6 +174,7 @@ sudo systemctl restart callbard
   - It gets a LiveKit token from the homeserver's token service (`/sfu/get`).
   - It publishes one encrypted audio track with `@livekit/rtc-node`, using the same key settings as Element Call: HKDF, a key ring of 256 and a ratchet window of 10.
   - `patches/@livekit__rtc-node@1.2.3.patch` fixes `KeyProvider.setKey` so it passes the key bytes ([livekit/node-sdks#741](https://github.com/livekit/node-sdks/issues/741)). Drop the patch once that is fixed upstream.
+  - It sends every audio packet twice, 40 ms apart, so that a lost one isn't heard as a pop. The copies come from a small relay inside the bot that its LiveKit connection goes through.
 - **Audio:**
   - `yt-dlp -o - | ffmpeg` decodes to 48 kHz stereo 16-bit PCM.
   - The PCM is cut into 10 ms frames, the volume is applied, and the frames are sent to LiveKit.
@@ -185,6 +186,8 @@ sudo systemctl restart callbard
 - **"already has encryption set up … no recovery key"**: set `MATRIX_RECOVERY_KEY`. If the key is lost, reset encryption for the bot account in Element (Settings → Encryption) and use the new key.
 - **Can't join the call (state event forbidden).** In older rooms, sending `org.matrix.msc3401.call.member` can need moderator power. Lower that event's required power level, or create the room with a recent Element.
 - **YouTube errors** ("Sign in to confirm…", missing formats): update yt-dlp. With Docker, `docker compose restart` (it updates on start); with systemd, `sudo /usr/local/bin/yt-dlp -U`. YouTube changes often, and old yt-dlp versions break.
+- **The bot takes 30 s to join, and its log says `can't send audio twice on this network`.** Sending audio twice needs UDP over IPv4, so the bot tried that first and then connected the normal way. Set `SEND_AUDIO_TWICE=false` to skip the first try.
+- **Short stops in the music.** The bot covers for single lost packets, not for a connection that is full or drops out. Check that nothing else is filling the upload of the network the bot runs on. If the upload is very slow, `SEND_AUDIO_TWICE=false` halves what the bot uses.
 - **Ghost bot in a call after a crash:** the bot doesn't use delayed events (many homeservers, including matrix.org, don't support them), so a crashed bot's membership lingers until it expires (15 min). The bot also clears its old memberships when it starts.
 
 ## Development
