@@ -209,7 +209,7 @@ export class Player {
     const track = this.queue.current;
     if (!track) return "Nothing is playing.";
     const elapsed = formatDuration(this.positionMs / 1000);
-    const total = track.durationSec ? ` / ${formatDuration(track.durationSec)}` : "";
+    const total = track.live ? ", live" : track.durationSec ? ` / ${formatDuration(track.durationSec)}` : "";
     const paused = this.paused ? " (paused)" : "";
     return `Now playing: ${track.title} [${elapsed}${total}]${paused}\nRequested by ${track.requestedBy}`;
   }
@@ -262,7 +262,8 @@ export class Player {
     const abort = new AbortController();
     this.trackAbort = abort;
     this.positionMs = 0;
-    this.deps.announce(`Now playing: ${describeTrack(track)}`);
+    const liveHint = track.live ? ". It doesn't end by itself: use !skip to move on." : "";
+    this.deps.announce(`Now playing: ${describeTrack(track)}${liveHint}`);
     const decoder = this.takeDecoder(track);
     abort.signal.addEventListener("abort", () => decoder.stop(), { once: true });
     try {

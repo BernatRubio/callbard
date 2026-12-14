@@ -57,6 +57,8 @@ The list comes from [matrix.org's client directory](https://matrix.org/ecosystem
 | `!volume [0-100]` | Show or set the volume |
 | `!help` | List commands |
 
+A live stream doesn't end by itself: the songs after it wait until someone sends `!skip`.
+
 The bot leaves the call after `IDLE_TIMEOUT_SECONDS` (default 5 min) if nothing is playing, or if nobody else is in the call. It only accepts invites from users in `ALLOWED_INVITERS`. Anyone in a room it has joined can use the commands.
 
 ## Setup
