@@ -39,7 +39,7 @@ To run the bot you need a Matrix account for it; follow the README's **Setup**. 
 Unit tests can't prove that Element can decrypt and play the audio. If you touch `src/call/`, or upgrade `matrix-js-sdk` or `@livekit/rtc-node`:
 
 1. Open a call in Element in a room the bot account has joined.
-2. Run `pnpm build && pnpm spike '<room id>'`.
+2. Stop the bot if it's running, or it and the test log each other out. Then run `pnpm build && pnpm spike '<room id>'`.
 3. Confirm you hear a 440 Hz tone, and say so in the pull request.
 
 ## Pull requests

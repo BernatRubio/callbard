@@ -203,6 +203,8 @@ docker compose run --rm callbard dist/spike.js '!roomid:example.org'   # the sam
 docker build -t callbard:dev . && docker/smoke-test.sh callbard:dev   # image check: TLS, ffmpeg, yt-dlp, crypto
 ```
 
+Stop the bot before a call test (with Docker, `docker compose stop`). Both use the same account and `data` directory, so each would log the other out.
+
 ## Contributing
 
 Contributions are welcome! Read [CONTRIBUTING.md](CONTRIBUTING.md) to get started. Ask questions in [Discussions](https://github.com/BernatRubio/callbard/discussions), and report security problems privately as described in [SECURITY.md](SECURITY.md).

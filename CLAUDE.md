@@ -21,7 +21,7 @@ callbard is an open-source Matrix bot that joins a room's call (Element Call / M
 ## Verifying changes
 
 `pnpm test`, `pnpm typecheck` and `pnpm lint` must pass. Unit tests can't prove that Element can decrypt and play the audio. After touching `src/call/` or upgrading `matrix-js-sdk` or `@livekit/rtc-node`, ask the user to:
-1. run `pnpm build && pnpm spike '<room id>'` with a call open in Element;
+1. stop the bot if it's running (it and the spike log each other out), then run `pnpm build && pnpm spike '<room id>'` with a call open in Element;
 2. confirm they hear the tone.
 
 After touching the `Dockerfile`, `docker/` or anything the image copies in, and always before tagging a release with image changes:
