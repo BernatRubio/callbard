@@ -93,8 +93,14 @@ async function logOutPreviousDevice(cfg: Config, store: StateStore, log: Logger)
   // The token stays saved until the login replaces it: if the login fails too, the next start tries again.
 }
 
-/** Cross-signs this device with the keys in secret storage. On the first run, it creates those keys first. */
-async function setUpCrossSigning(
+/**
+ * Cross-signs this device with the keys in secret storage, creating those keys first if the account has none.
+ *
+ * The first run publishes the cross-signing keys last, once the recovery key is saved. If it is interrupted
+ * before that, the next start creates new ones; after, it finds them in secret storage. In any other order the
+ * account could be left with keys nobody can unlock. Exported for its test only.
+ */
+export async function setUpCrossSigning(
   client: MatrixClient,
   cfg: Config,
   store: StateStore,
@@ -111,39 +117,34 @@ async function setUpCrossSigning(
     const decoded = decodeRecoveryKey(recoveryKey);
     setSecretStorageKey(decoded);
     await assertRecoveryKeyMatches(client, decoded);
-    if (!hasCrossSigning) {
-      throw new Error("A recovery key was given, but the account has no cross-signing keys on the server.");
-    }
-    // Imports the cross-signing keys from secret storage and signs this device.
-    await crypto.bootstrapCrossSigning({});
-    log.info("device cross-signed with keys from secret storage");
-    return;
-  }
-
-  if (hasCrossSigning) {
+  } else if (hasCrossSigning) {
     throw new Error(
       "This account already has encryption set up (cross-signing keys exist), but no recovery key was given. " +
         "Set MATRIX_RECOVERY_KEY in .env to the account's recovery key. If it is lost, reset encryption for the " +
         "account in Element (Settings → Encryption) and use the new recovery key.",
     );
+  } else {
+    log.info("first run: setting up secret storage");
+    const generated = await crypto.createRecoveryKeyFromPassphrase();
+    setSecretStorageKey(generated.privateKey);
+    await crypto.bootstrapSecretStorage({
+      createSecretStorageKey: async () => generated,
+      setupNewSecretStorage: true,
+    });
+    await store.saveRecoveryKey(generated.encodedPrivateKey!);
+    log.warn(
+      { path: store.recoveryKeyPath },
+      "Generated a recovery key for the bot account and saved it. Back it up somewhere safe; " +
+        "you need it if the data directory is lost.",
+    );
   }
 
-  log.info("first run: setting up cross-signing and secret storage");
-  const generated = await crypto.createRecoveryKeyFromPassphrase();
-  setSecretStorageKey(generated.privateKey);
+  // Imports the cross-signing keys from secret storage, or creates them and saves them there, and signs this device.
   await crypto.bootstrapCrossSigning({
+    setupNewCrossSigning: !hasCrossSigning,
     authUploadDeviceSigningKeys: (makeRequest) => authWithPassword(makeRequest, cfg),
   });
-  await crypto.bootstrapSecretStorage({
-    createSecretStorageKey: async () => generated,
-    setupNewSecretStorage: true,
-  });
-  await store.saveRecoveryKey(generated.encodedPrivateKey!);
-  log.warn(
-    { path: store.recoveryKeyPath },
-    "Generated a recovery key for the bot account and saved it. Back it up somewhere safe; " +
-      "you need it if the data directory is lost.",
-  );
+  log.info({ created: !hasCrossSigning }, "device cross-signed");
 }
 
 /**
