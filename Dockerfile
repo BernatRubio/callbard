@@ -22,30 +22,35 @@ RUN pnpm install --frozen-lockfile --prod \
        \( -name '*.ts' -o -name '*.mts' -o -name '*.cts' -o -name '*.map' \) -delete
 
 # A minimal ffmpeg: only what decoding YouTube audio (WebM/Opus, M4A/AAC, and a
-# few fallbacks) from a pipe into raw PCM needs. Debian's ffmpeg package
-# brings ~400 MB of video, device and display libraries.
+# few fallbacks) from a pipe into raw PCM needs, plus what yt-dlp needs to
+# download live streams with it (HLS over HTTPS in, MPEG-TS out). Debian's
+# ffmpeg package brings ~400 MB of video, device and display libraries.
 FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS ffmpeg
 ARG FFMPEG_VERSION=9.1
 ARG FFMPEG_SHA256=0ac7c9b9806b58eda00a528dcba316a2f33d291d949438900efa811d04b051bd
 RUN apt-get update \
-  && apt-get install -y --no-install-recommends build-essential ca-certificates curl \
+  && apt-get install -y --no-install-recommends build-essential ca-certificates curl libssl-dev pkg-config \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /src
 RUN curl -fsSL "https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n${FFMPEG_VERSION}.tar.gz" -o ffmpeg.tar.gz \
   && echo "${FFMPEG_SHA256}  ffmpeg.tar.gz" | sha256sum -c - \
   && tar -xzf ffmpeg.tar.gz --strip-components=1 \
   && rm ffmpeg.tar.gz
-RUN ./configure \
+# Without OpenSSL's shared libraries to link to, ffmpeg includes the static
+# ones: the final image has no OpenSSL.
+RUN rm /usr/lib/*/libssl.so /usr/lib/*/libcrypto.so \
+  && ./configure \
       --disable-everything --disable-autodetect --disable-doc --disable-debug \
-      --disable-ffplay --disable-ffprobe --disable-network --disable-x86asm \
+      --disable-ffplay --disable-ffprobe --disable-x86asm \
       --disable-avdevice --disable-swscale \
-      --enable-protocol=pipe,file \
-      --enable-demuxer=matroska,mov,ogg,mp3,aac,flac,wav,mpegts \
+      --enable-openssl --enable-version3 --pkg-config-flags=--static \
+      --enable-protocol=pipe,file,http,https,tcp,tls,crypto \
+      --enable-demuxer=matroska,mov,ogg,mp3,aac,flac,wav,mpegts,hls \
       --enable-parser=opus,aac,aac_latm,mpegaudio,vorbis,flac \
       --enable-decoder=opus,aac,aac_latm,mp3float,mp3,vorbis,flac,pcm_s16le \
       --enable-filter=aresample,aformat,anull,abuffer,abuffersink \
       --enable-encoder=pcm_s16le \
-      --enable-muxer=pcm_s16le \
+      --enable-muxer=pcm_s16le,mpegts \
   && make -j"$(nproc)" ffmpeg \
   && strip ffmpeg
 
@@ -90,8 +95,10 @@ COPY docker/entrypoint.sh /usr/local/bin/callbard-entrypoint
 # The bot's state (access token, recovery key) lives in /app/data, the
 # default DATA_DIR. Mount a volume there.
 RUN mkdir -p /app/data && chown node:node /app/data
+# SSL_CERT_FILE: ffmpeg's OpenSSL looks for root certificates elsewhere.
 ENV NODE_ENV=production \
-    XDG_CACHE_HOME=/app/data/cache
+    XDG_CACHE_HOME=/app/data/cache \
+    SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt
 VOLUME /app/data
 
 # No `USER node`: the entrypoint starts as root only to fix the data volume's
