@@ -14,6 +14,7 @@ export function formatDuration(totalSec: number): string {
 }
 
 export function describeTrack(track: Track): string {
+  if (track.live) return `${track.title} (live)`;
   return track.durationSec ? `${track.title} (${formatDuration(track.durationSec)})` : track.title;
 }
 

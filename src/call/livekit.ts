@@ -58,7 +58,8 @@ export async function fetchSfuGrant(
     signal: AbortSignal.timeout(10_000), // a !stop waits for the join (ADR-0005), so the join mustn't hang
   });
   if (!res.ok) {
-    throw new Error(`LiveKit token service returned ${res.status}: ${await res.text()}`);
+    // The message is posted to the room, and a proxy's error can be a whole web page.
+    throw new Error(`LiveKit token service returned ${res.status}: ${(await res.text()).slice(0, 200)}`);
   }
   const body = (await res.json()) as Partial<SfuGrant>;
   if (typeof body.url !== "string" || typeof body.jwt !== "string") {

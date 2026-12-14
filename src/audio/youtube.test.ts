@@ -68,11 +68,15 @@ describe("parseResolveOutput", () => {
         { _type: "url", ie_key: "Youtube", id: "b2", title: "Two", duration: null },
         { _type: "url", ie_key: "Youtube", id: "c3", url: "https://www.youtube.com/watch?v=c3", title: "[Deleted video]" },
         null,
+        { _type: "url", ie_key: "Youtube", id: "d4", title: "Radio", duration: null, live_status: "is_live" },
+        { _type: "url", ie_key: "Youtube", id: "e5", title: "Concert", duration: 90, live_status: "was_live" },
       ],
     });
     expect(parseResolveOutput(json)).toEqual([
       { title: "One", url: "https://www.youtube.com/watch?v=a1", durationSec: 60 },
       { title: "Two", url: "https://www.youtube.com/watch?v=b2", durationSec: undefined },
+      { title: "Radio", url: "https://www.youtube.com/watch?v=d4", durationSec: undefined, live: true },
+      { title: "Concert", url: "https://www.youtube.com/watch?v=e5", durationSec: 90 },
     ]);
   });
 

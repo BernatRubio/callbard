@@ -57,6 +57,8 @@ The list comes from [matrix.org's client directory](https://matrix.org/ecosystem
 | `!volume [0-100]` | Show or set the volume |
 | `!help` | List commands |
 
+A live stream doesn't end by itself: the songs after it wait until someone sends `!skip`.
+
 The bot leaves the call after `IDLE_TIMEOUT_SECONDS` (default 5 min) if nothing is playing, or if nobody else is in the call. It only accepts invites from users in `ALLOWED_INVITERS`. Anyone in a room it has joined can use the commands.
 
 ## Setup
@@ -200,6 +202,8 @@ pnpm build && pnpm spike '!roomid:example.org'   # call test: plays a 440 Hz ton
 docker compose run --rm callbard dist/spike.js '!roomid:example.org'   # the same, in Docker
 docker build -t callbard:dev . && docker/smoke-test.sh callbard:dev   # image check: TLS, ffmpeg, yt-dlp, crypto
 ```
+
+Stop the bot before a call test (with Docker, `docker compose stop`). Both use the same account and `data` directory, so each would log the other out.
 
 ## Contributing
 

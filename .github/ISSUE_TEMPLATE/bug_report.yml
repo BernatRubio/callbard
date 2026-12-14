@@ -68,7 +68,7 @@ body:
     id: spike
     attributes:
       label: Does the test tone play?
-      description: "From source: `pnpm build && pnpm spike '<room id>'` with a call open. Docker: `docker compose run --rm callbard dist/spike.js '<room id>'`."
+      description: "Stop the bot first. From source: `pnpm build && pnpm spike '<room id>'` with a call open. Docker: `docker compose run --rm callbard dist/spike.js '<room id>'`."
       options:
         - Not tried
         - "Yes, I hear the tone"

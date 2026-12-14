@@ -38,12 +38,13 @@ class FakeDecoder implements Decoder {
   }
 }
 
-/** Each word of a query is a track named after it; "name:SECONDS" gives it a duration. "none" finds nothing and "broken" fails. */
+/** Each word of a query is a track named after it; "name:SECONDS" gives it a duration and "name:live" makes it a live stream. "none" finds nothing and "broken" fails. */
 function lookUp(query: string): ResolvedTrack[] {
   if (query === "none") return [];
   if (query === "broken") throw new Error("lookup failed");
   return query.split(/\s+/).map((word) => {
     const [title = word, seconds] = word.split(":");
+    if (seconds === "live") return { title, url: `https://yt/${title}`, live: true };
     return { title, url: `https://yt/${title}`, durationSec: seconds ? Number(seconds) : undefined };
   });
 }
@@ -663,6 +664,16 @@ describe("Player", () => {
     expect(await send("!queue")).toBe("The queue is empty.");
     await send("!play a:61 b c:3600");
     expect(await send("!queue")).toBe("Now playing: a (1:01)\n\nUp next:\n1. b\n2. c (1:00:00)");
+  });
+
+  it("says when a song is a live stream, which holds up the queue until it's skipped", async () => {
+    const { send, announcements } = setup();
+    await send("!play a:live");
+    await tick();
+    expect(announcements).toEqual(["Now playing: a (live). It doesn't end by itself: use !skip to move on."]);
+    expect(await send("!play b:live")).toBe("Queued b (live) at position 1.");
+    expect(await send("!np")).toBe("Now playing: a [0:00, live]\nRequested by @u:hs");
+    expect(await send("!queue")).toBe("Now playing: a (live)\n\nUp next:\n1. b (live)");
   });
 
   it("!queue lists the first 15 tracks and counts the rest", async () => {

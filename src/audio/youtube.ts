@@ -8,6 +8,8 @@ export interface ResolvedTrack {
   /** Page URL handed to yt-dlp for streaming. */
   url: string;
   durationSec?: number | undefined;
+  /** A live stream, which plays until it's skipped. */
+  live?: boolean | undefined;
 }
 
 /**
@@ -43,6 +45,7 @@ interface YtDlpEntry {
   url?: string;
   webpage_url?: string;
   duration?: number | null;
+  live_status?: string | null;
   ie_key?: string;
   entries?: (YtDlpEntry | null)[];
 }
@@ -60,7 +63,9 @@ function entryTracks(e: YtDlpEntry | null): ResolvedTrack[] {
   if (!url) return [];
   // Flat playlists list deleted/private videos with these placeholder titles; they can't be played.
   if (e.title === "[Deleted video]" || e.title === "[Private video]") return [];
-  return [{ title: e.title ?? url, url, durationSec: e.duration ?? undefined }];
+  return [
+    { title: e.title ?? url, url, durationSec: e.duration ?? undefined, live: e.live_status === "is_live" || undefined },
+  ];
 }
 
 function entryUrl(e: YtDlpEntry): string | undefined {

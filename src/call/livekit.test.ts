@@ -55,6 +55,13 @@ describe("fetchSfuGrant", () => {
     await expect(fetchSfuGrant("https://jwt.example", "!r:hs", "DEV", {})).rejects.toThrow(/403: nope/);
   });
 
+  it("cuts a long error page short, because the message is posted to the room", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("x".repeat(5000), { status: 502 }));
+    const err: Error = await fetchSfuGrant("https://jwt.example", "!r:hs", "DEV", {}).then(() => expect.fail(), (e) => e);
+    expect(err.message).toMatch(/502: x/);
+    expect(err.message.length).toBeLessThan(300);
+  });
+
   it("rejects a response without url or jwt", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ url: "wss://sfu" }));
     await expect(fetchSfuGrant("https://jwt.example", "!r:hs", "DEV", {})).rejects.toThrow(/missing/);
