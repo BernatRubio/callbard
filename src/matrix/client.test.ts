@@ -1,7 +1,12 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { MatrixError, type MatrixClient } from "matrix-js-sdk";
 import { pino } from "pino";
-import { describe, expect, it } from "vitest";
-import { setUpKeyBackup } from "./client.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { loadConfig } from "../shared/config.js";
+import { setUpKeyBackup, startBotClient } from "./client.js";
+import { StateStore } from "./state.js";
 
 /** Sets up the key backup against a server that answers the backup lookup with `lookup`. */
 async function setUp(lookup: () => Promise<unknown>): Promise<string[]> {
@@ -35,5 +40,32 @@ describe("setUpKeyBackup", () => {
     ["the server limits requests", new MatrixError({ errcode: "M_LIMIT_EXCEEDED", error: "Too many requests" }, 429)],
   ])("never replaces the key backup when %s", async (_when, err) => {
     expect(await setUp(() => Promise.reject(err))).toEqual([]);
+  });
+});
+
+describe("startBotClient", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps the previous device's token when the homeserver can't be reached, to log it out on the next start", async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "callbard-"));
+    try {
+      const previous = { deviceId: "OLD", accessToken: "token" };
+      await new StateStore(dataDir).save(previous);
+      const fetch = vi.fn(() => Promise.reject(new TypeError("fetch failed")));
+      vi.stubGlobal("fetch", fetch);
+      const cfg = loadConfig({
+        MATRIX_HOMESERVER_URL: "https://hs.example",
+        MATRIX_USER_ID: "@bot:hs.example",
+        MATRIX_PASSWORD: "pw",
+        DATA_DIR: dataDir,
+      });
+
+      await expect(startBotClient(cfg, pino({ level: "silent" }))).rejects.toThrow("fetch failed");
+
+      expect(fetch).toHaveBeenCalledTimes(2); // the logout and the login
+      expect(await new StateStore(dataDir).load()).toEqual(previous);
+    } finally {
+      await rm(dataDir, { recursive: true });
+    }
   });
 });

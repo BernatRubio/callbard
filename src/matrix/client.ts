@@ -90,7 +90,7 @@ async function logOutPreviousDevice(cfg: Config, store: StateStore, log: Logger)
       log.warn({ err, deviceId: previous.deviceId }, "could not log out the previous device");
     }
   }
-  await store.save({});
+  // The token stays saved until the login replaces it: if the login fails too, the next start tries again.
 }
 
 /** Cross-signs this device with the keys in secret storage. On the first run, it creates those keys first. */
