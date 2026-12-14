@@ -3,15 +3,16 @@
 // custom ffmpeg build. Run it through docker/smoke-test.sh, which mounts this
 // directory at /app/smoke so the image's packages resolve.
 //
-// It needs network access (for the TLS check), but no Matrix account.
+// It needs network access (for the TLS checks), but no Matrix account.
 import { spawn, execFileSync } from "node:child_process";
 import { createReadStream, writeFileSync, rmSync } from "node:fs";
+import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import console from "node:console";
 import process from "node:process";
 import { Room } from "@livekit/rtc-node";
 import { startMediaRelay } from "../dist/call/mediaRelay.js";
-import { FFMPEG_ARGS, SAMPLE_RATE, CHANNELS } from "../dist/audio/pipeline.js";
+import { FFMPEG_ARGS, FRAME_MS, SAMPLE_RATE, CHANNELS, startDecoder } from "../dist/audio/pipeline.js";
 
 const failures = [];
 async function check(name, fn) {
@@ -51,6 +52,44 @@ for (const fixture of ["tone.webm", "tone.m4a"]) {
     return `${seconds.toFixed(3)} s of PCM`;
   });
 }
+
+// yt-dlp downloads live streams with ffmpeg, so ffmpeg needs HTTP and HLS. The
+// fixture is 1 s of video and tone, as YouTube serves live streams.
+await check("a live stream plays", async () => {
+  const server = createServer((req, res) => {
+    if (req.url === "/live.ts") return createReadStream("/app/smoke/live.mpegts").pipe(res);
+    res.setHeader("Content-Type", "application/vnd.apple.mpegurl");
+    res.end("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:1\n#EXTINF:1.0,\nlive.ts\n#EXT-X-ENDLIST\n");
+  });
+  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const url = `http://127.0.0.1:${server.address().port}/live.m3u8`;
+  const info = "/tmp/live.info.json";
+  const format = { format_id: "91", url, ext: "mp4", protocol: "m3u8_native", vcodec: "h264", acodec: "aac" };
+  writeFileSync(
+    info,
+    JSON.stringify({ id: "live", title: "live", extractor: "youtube", webpage_url: url, is_live: true, formats: [format] }),
+  );
+  try {
+    let frames = 0;
+    // In place of a YouTube link, yt-dlp gets a live video it has already looked up.
+    for await (const _ of startDecoder(`--load-info-json=${info}`, "yt-dlp", "ffmpeg").frames) frames++;
+    const seconds = (frames * FRAME_MS) / 1000;
+    if (seconds < 0.9 || seconds > 1.1) throw new Error(`decoded ${seconds.toFixed(3)} s, expected ~1 s`);
+    return `${seconds.toFixed(3)} s of PCM`;
+  } finally {
+    server.close();
+    rmSync(info);
+  }
+});
+
+// github.com serves a web page, so ffmpeg rejecting the data means the TLS handshake worked.
+await check("ffmpeg connects over TLS", async () => {
+  const ffmpeg = spawn("ffmpeg", ["-hide_banner", "-i", "https://github.com", "-f", "s16le", "pipe:1"]);
+  let stderr = "";
+  ffmpeg.stderr.on("data", (chunk) => (stderr += chunk));
+  await new Promise((resolve) => ffmpeg.on("close", resolve));
+  if (!stderr.includes("Invalid data found")) throw new Error(stderr.trim());
+});
 
 await check("matrix crypto WASM initialises", async () => {
   const require = createRequire(import.meta.resolve("matrix-js-sdk"));
