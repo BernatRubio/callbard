@@ -13,7 +13,7 @@ const ROOM_B = "!b:hs";
 
 /** Decrypts a message once its room key has arrived, like the SDK's crypto. */
 class FakeCrypto {
-  readonly bodies = new Map<string, string>();
+  readonly contents = new Map<string, object>();
   readonly keys = new Set<string>();
 
   async decryptEvent(event: MatrixEvent) {
@@ -23,7 +23,7 @@ class FakeCrypto {
         "The sender's device has not sent us the keys for this message.",
       );
     }
-    const content = { msgtype: "m.text", body: this.bodies.get(event.getId()!) };
+    const content = this.contents.get(event.getId()!);
     return { clearEvent: { type: "m.room.message", room_id: event.getRoomId(), content } };
   }
 }
@@ -86,16 +86,17 @@ function setup() {
   let ids = 0;
 
   /** A new encrypted message arrives in a sync. */
-  const receive = (body: string, { room = ROOM_A, keyArrived = true } = {}) => {
+  const receive = (body: string, { room = ROOM_A, keyArrived = true, sentAt = Date.now(), edit = false } = {}) => {
     const event = new MatrixEvent({
       type: "m.room.encrypted",
       event_id: `$${++ids}`,
       room_id: room,
       sender: "@u:hs",
-      origin_server_ts: Date.now(),
+      origin_server_ts: sentAt,
       content: { algorithm: "m.megolm.v1.aes-sha2", sender_key: "k", session_id: "s", ciphertext: "c" },
     });
-    crypto.bodies.set(event.getId()!, body);
+    const relation = edit && { "m.relates_to": { rel_type: "m.replace", event_id: "$original" } };
+    crypto.contents.set(event.getId()!, { msgtype: "m.text", body, ...relation });
     if (keyArrived) crypto.keys.add(event.getId()!);
     client.emit(RoomEvent.Timeline, event, rooms.get(room), false, false, { liveEvent: true });
     return event;
@@ -149,6 +150,24 @@ describe("encrypted commands", () => {
     await vi.advanceTimersByTimeAsync(60_000);
 
     await keyArrives(message);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(players).toEqual([]);
+    expect(client.notices).toEqual([]);
+  });
+});
+
+describe("messages it ignores", () => {
+  it("doesn't run commands sent before it started, as in the history of a room it has just joined", async () => {
+    const { client, players, receive } = setup();
+    receive("!play song", { sentAt: Date.now() - 60_000 });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(players).toEqual([]);
+    expect(client.notices).toEqual([]);
+  });
+
+  it("doesn't run a command again when its message is edited", async () => {
+    const { client, players, receive } = setup();
+    receive("!play song", { edit: true });
     await vi.advanceTimersByTimeAsync(0);
     expect(players).toEqual([]);
     expect(client.notices).toEqual([]);
