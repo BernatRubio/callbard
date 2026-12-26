@@ -3,7 +3,7 @@
 # image's glibc.
 # Base images are pinned by digest, so a commit always builds the same image.
 # Dependabot updates the pins weekly, and CI smoke-tests each update.
-FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS base
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS base
 RUN corepack enable
 WORKDIR /app
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
@@ -25,7 +25,7 @@ RUN pnpm install --frozen-lockfile --prod \
 # few fallbacks) from a pipe into raw PCM needs, plus what yt-dlp needs to
 # download live streams with it (HLS over HTTPS in, MPEG-TS out). Debian's
 # ffmpeg package brings ~400 MB of video, device and display libraries.
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS ffmpeg
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS ffmpeg
 ARG FFMPEG_VERSION=9.1
 ARG FFMPEG_SHA256=0ac7c9b9806b58eda00a528dcba316a2f33d291d949438900efa811d04b051bd
 RUN apt-get update \
@@ -55,7 +55,7 @@ RUN rm /usr/lib/*/libssl.so /usr/lib/*/libcrypto.so \
   && strip ffmpeg
 
 # Standalone yt-dlp (it bundles its own Python).
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS yt-dlp
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS yt-dlp
 ARG TARGETARCH
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ca-certificates curl \
@@ -71,7 +71,7 @@ RUN mkdir /opt/yt-dlp \
 
 # Plain Debian plus the node binary: the node image's npm, yarn, corepack and
 # headers aren't needed at runtime.
-FROM debian:bookworm-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 RUN groupadd --gid 1000 node \
   && useradd --uid 1000 --gid node --shell /bin/sh --create-home node
 # rtc-node's native library connects to LiveKit with the system's root
