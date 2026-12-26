@@ -192,8 +192,8 @@ importers:
         specifier: 1.2.3
         version: 1.2.3(patch_hash=4d21377ddf49a6ca0eb42cc7edae97f4b5c0d967d94fc57b6eeff28e08b391d6)
       matrix-js-sdk:
-        specifier: ^45.2.0
-        version: 45.2.0
+        specifier: ^45.4.0
+        version: 45.4.0
       pino:
         specifier: ^10.4.0
         version: 10.4.0
@@ -523,8 +523,8 @@ packages:
   '@livekit/typed-emitter@3.0.0':
     resolution: {integrity: sha512-9bl0k4MgBPZu3Qu3R3xy12rmbW17e3bE9yf4YY85gJIQ3ezLEj/uzpKHWBsLaDoL5Mozz8QCgggwIBudYQWeQg==}
 
-  '@matrix-org/matrix-sdk-crypto-wasm@18.9.2':
-    resolution: {integrity: sha512-GHeuSeb5Fj6Wg2+NE/WoLJJs9U3nOzttO+2sj7lOaS5gNBpGIksc48N/Q/kK/Z+Lxh7YMhopB7M8b6HyASXnGQ==}
+  '@matrix-org/matrix-sdk-crypto-wasm@19.3.1':
+    resolution: {integrity: sha512-642AbUqe8QNccsorXyrylCKIRKQaN70KTEO8Gtgs787Y4ESu40bYNwld6JwTy/yHXEO/b1ErFbziz7naoJ5d3g==}
     engines: {node: '>= 18'}
 
   '@oxc-project/types@0.160.0':
@@ -1069,8 +1069,8 @@ packages:
   matrix-events-sdk@0.0.1:
     resolution: {integrity: sha512-1QEOsXO+bhyCroIe2/A5OwaxHvBm7EsSQ46DEDn8RBIfQwN5HWBpFvyWWR4QY0KHPPnnJdI99wgRiAl7Ad5qaA==}
 
-  matrix-js-sdk@45.2.0:
-    resolution: {integrity: sha512-R/nYtdNsjMH/4Je3NkBg/3vU7XALMyqp6SNBZ5MzRtVhTkq4f8iYk0FZSZUxk0fXyX+xOkBBUYSKtveMWGyGmg==}
+  matrix-js-sdk@45.4.0:
+    resolution: {integrity: sha512-gwOHtDC8jMfxj/aHxYXwMhEO8mY7gDsOYrQwf+z7872W6/rMwgHgvsNygA+oFqTkhrKe/8aJWJ49hshScht59w==}
     engines: {node: '>=22.0.0'}
 
   matrix-widget-api@1.20.0:
@@ -1617,7 +1617,7 @@ snapshots:
 
   '@livekit/typed-emitter@3.0.0': {}
 
-  '@matrix-org/matrix-sdk-crypto-wasm@18.9.2': {}
+  '@matrix-org/matrix-sdk-crypto-wasm@19.3.1': {}
 
   '@oxc-project/types@0.160.0': {}
 
@@ -2110,10 +2110,10 @@ snapshots:
 
   matrix-events-sdk@0.0.1: {}
 
-  matrix-js-sdk@45.2.0:
+  matrix-js-sdk@45.4.0:
     dependencies:
       '@babel/runtime': 8.1.5
-      '@matrix-org/matrix-sdk-crypto-wasm': 18.9.2
+      '@matrix-org/matrix-sdk-crypto-wasm': 19.3.1
       another-json: 0.2.0
       bs58: 6.0.0
       content-type: 3.1.1
